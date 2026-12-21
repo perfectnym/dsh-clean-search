@@ -24,7 +24,7 @@ export const name = 'clean-search'
 export const inject = ['webServer']
 
 const API = '/dsh-clean-search/api'
-const VERSION = '0.3.5'
+const VERSION = '0.3.6'
 const DEFAULTS = Object.freeze({
   city: '上海',
   count: 10,
@@ -1920,17 +1920,21 @@ export function apply(ctx, rawConfig = {}) {
       let payload
       try { payload = JSON.parse(rawBody.toString('utf8')) } catch { throw httpError(400, 'BAD_JSON') }
       const action = String(payload?.action ?? '')
-      if (!['block_domain', 'unblock_domain', 'pin_official', 'unpin_official'].includes(action)) throw httpError(400, 'BAD_ACTION')
+      if (!['block_domain', 'unblock_domain', 'pin_official', 'unpin_official', 'undo_pin_official'].includes(action)) throw httpError(400, 'BAD_ACTION')
       const query = String(payload?.query ?? '').slice(0, 128)
       const domain = String(payload?.domain ?? '')
-      // unpin_official 只需要 query（归一化后），不要求 domain，避免误报 BAD_DOMAIN
-      if (action === 'unpin_official') {
+      const token = String(payload?.token ?? '').trim().slice(0, 128)
+      // 撤销置顶：只认服务端发放的一次性 token，不需要 query / domain
+      if (action === 'undo_pin_official') {
+        if (token === '') throw httpError(400, 'BAD_TOKEN')
+      } else if (action === 'unpin_official') {
+        // unpin_official 只需要 query（归一化后），不要求 domain，避免误报 BAD_DOMAIN
         if (normalizePinQuery(query) === '') throw httpError(400, 'EMPTY_QUERY')
       } else {
         if (normalizeBlockedDomain(domain) === '') throw httpError(400, 'BAD_DOMAIN')
         if (action === 'pin_official' && normalizePinQuery(query) === '') throw httpError(400, 'EMPTY_QUERY')
       }
-      const snapshot = await prefs.applyFeedback({ action, query, domain })
+      const snapshot = await prefs.applyFeedback({ action, query, domain, token })
       return { ok: true, ...snapshot }
     }))
 

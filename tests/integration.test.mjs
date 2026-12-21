@@ -80,12 +80,37 @@ function searchFetch(results, onSearchBody) {
   }
 }
 
+/** 走真实 POST /api/feedback 置顶；返回响应体（含服务端签发的 pin.token / previousDomain）。 */
+async function pinOfficial(routes, query, domain) {
+  const res = await invoke(routes, 'feedback', { method: 'POST', body: { action: 'pin_official', query, domain } })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  return res.body
+}
+
+/** 走真实 POST /api/feedback 撤销置顶（与 client 的撤销条发送的 payload 同形：action + token）。 */
+async function undoPinOfficial(routes, token) {
+  const res = await invoke(routes, 'feedback', { method: 'POST', body: { action: 'undo_pin_official', token } })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  return res.body
+}
+
+/** 按当前服务端偏好重新拉一次搜索结果，模拟用户看到的刷新后界面数据。 */
+async function searchSnapshot(routes, query, results) {
+  let payload = null
+  await withFetch(searchFetch(results), async () => {
+    const res = await invoke(routes, 'search', { query: { q: query } })
+    assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 300))
+    payload = res.body
+  })
+  return payload
+}
+
 test('GET /status：版本、默认配置与偏好快照', async () => {
   const routes = makeHarness()
   const res = await invoke(routes, 'status')
   assert.equal(res.status, 200)
   assert.equal(res.body.ok, true)
-  assert.equal(res.body.version, '0.3.5')
+  assert.equal(res.body.version, '0.3.6')
   assert.equal(res.body.fetchCount, 28)
   assert.equal(res.body.maxPerDomain, 2)
   assert.ok(res.body.prefs && Array.isArray(res.body.prefs.blockedDomains))
@@ -346,4 +371,131 @@ test('unpin_official 空查询返回 400 EMPTY_QUERY（不误报 BAD_DOMAIN）',
   const res = await invoke(routes, 'feedback', { method: 'POST', body: { action: 'unpin_official', query: '官网' } })
   assert.equal(res.status, 400)
   assert.equal(res.body.error, 'EMPTY_QUERY')
+})
+
+test('置顶撤销 ①：首次置顶 A，走真实撤销请求后无置顶（服务端 + 刷新界面一致）', async () => {
+  const routes = makeHarness()
+  const results = [
+    { title: '撤销一 博客文章', url: 'https://blog.example.net/1', snippet: '普通博客内容', rerank_score: 9, authority: 0 },
+    { title: '撤销一 A站官网页面', url: 'https://a1.example.com/', snippet: 'A 站独有内容', rerank_score: 6, authority: 0 },
+  ]
+  const first = await pinOfficial(routes, '撤销一', 'https://a1.example.com/')
+  assert.equal(first.pinnedOfficials['撤销一'], 'a1.example.com')
+  assert.equal(first.pin.previousDomain, null, '首次置顶没有前值')
+  assert.match(first.pin.token, /^[0-9a-f-]{36}$/)
+  // 置顶后界面：A 站第一且标了 userPinned
+  let search = await searchSnapshot(routes, '撤销一', results)
+  assert.equal(search.results[0].host, 'a1.example.com')
+  assert.equal(search.results[0].userPinned, true)
+  // 真实撤销请求（token 来自服务端 pin 响应，而不是前端自己拼 unpin）
+  const undone = await undoPinOfficial(routes, first.pin.token)
+  assert.equal(undone.undo.applied, true)
+  assert.equal(undone.undo.restored, null)
+  assert.equal(undone.pinnedOfficials['撤销一'], undefined)
+  // 核对服务端持久状态
+  const prefs = await invoke(routes, 'prefs')
+  assert.equal(prefs.status, 200)
+  assert.equal(prefs.body.pinnedOfficials['撤销一'], undefined)
+  // 刷新后的界面（第二次可命中原始候选缓存，仍按最新 prefs 重排）：A 不再被置顶
+  search = await searchSnapshot(routes, '撤销一', results)
+  assert.equal(search.results[0].host, 'blog.example.net')
+  assert.ok(!search.results.some(row => row.userPinned === true))
+  assert.ok(!search.results.some(row => String(row.title).includes('你置顶的')))
+  // 同一 token 再次撤销：已消费，幂等不报错、不改变状态
+  const again = await undoPinOfficial(routes, first.pin.token)
+  assert.equal(again.undo.applied, false)
+  assert.equal(again.undo.reason, 'unknown_token')
+  assert.equal(again.pinnedOfficials['撤销一'], undefined)
+})
+
+test('置顶撤销 ②：A 换成 B，撤销 B 的这次操作恢复 A（服务端 + 刷新界面一致）', async () => {
+  const routes = makeHarness()
+  const results = [
+    { title: '撤销二 博客文章', url: 'https://blog.example.net/2', snippet: '普通博客内容', rerank_score: 9, authority: 0 },
+    { title: '撤销二 A站官网页面', url: 'https://a2.example.com/', snippet: 'A 站独有内容', rerank_score: 6, authority: 0 },
+    { title: '撤销二 B站首页', url: 'https://b2.example.com/', snippet: 'B 站独有内容', rerank_score: 8, authority: 0 },
+  ]
+  const pinA = await pinOfficial(routes, '撤销二', 'https://a2.example.com/')
+  const pinB = await pinOfficial(routes, '撤销二', 'https://b2.example.com/')
+  assert.equal(pinB.pinnedOfficials['撤销二'], 'b2.example.com')
+  assert.equal(pinB.pin.previousDomain, 'a2.example.com', '替换置顶时要记录前值 A')
+  assert.notEqual(pinA.pin.token, pinB.pin.token)
+  // 置顶 B 后界面：B 第一且 userPinned，A 不再 userPinned
+  let search = await searchSnapshot(routes, '撤销二', results)
+  assert.equal(search.results[0].host, 'b2.example.com')
+  assert.equal(search.results[0].userPinned, true)
+  assert.ok(!search.results.some(row => row.host === 'a2.example.com' && row.userPinned === true))
+  // 撤销 B 的操作 → 应恢复 A，而不是清空
+  const undone = await undoPinOfficial(routes, pinB.pin.token)
+  assert.equal(undone.undo.applied, true)
+  assert.equal(undone.undo.restored, 'a2.example.com')
+  assert.equal(undone.pinnedOfficials['撤销二'], 'a2.example.com')
+  const prefs = await invoke(routes, 'prefs')
+  assert.equal(prefs.body.pinnedOfficials['撤销二'], 'a2.example.com')
+  search = await searchSnapshot(routes, '撤销二', results)
+  assert.equal(search.results[0].host, 'a2.example.com')
+  assert.equal(search.results[0].userPinned, true)
+  assert.ok(!search.results.some(row => row.host === 'b2.example.com' && row.userPinned === true))
+  // A 的旧 token 对应的操作已被 B 覆盖；即使 A 被恢复，也不能用旧 token 把 A 清掉
+  const staleA = await undoPinOfficial(routes, pinA.pin.token)
+  assert.equal(staleA.undo.applied, false)
+  assert.equal(staleA.undo.reason, 'superseded')
+  assert.equal(staleA.pinnedOfficials['撤销二'], 'a2.example.com')
+})
+
+test('置顶撤销 ③：A → B → C 后撤销 B 的旧操作，C 保持不变（服务端 + 界面）', async () => {
+  const routes = makeHarness()
+  const results = [
+    { title: '撤销三 博客文章', url: 'https://blog.example.net/3', snippet: '普通博客内容', rerank_score: 9, authority: 0 },
+    { title: '撤销三 A站官网页面', url: 'https://a3.example.com/', snippet: 'A 站独有内容', rerank_score: 6, authority: 0 },
+    { title: '撤销三 B站首页', url: 'https://b3.example.com/', snippet: 'B 站独有内容', rerank_score: 8, authority: 0 },
+    { title: '撤销三 C站首页', url: 'https://c3.example.com/', snippet: 'C 站独有内容', rerank_score: 7, authority: 0 },
+  ]
+  await pinOfficial(routes, '撤销三', 'https://a3.example.com/')
+  const pinB = await pinOfficial(routes, '撤销三', 'https://b3.example.com/')
+  const pinC = await pinOfficial(routes, '撤销三', 'https://c3.example.com/')
+  assert.equal(pinC.pinnedOfficials['撤销三'], 'c3.example.com')
+  assert.equal(pinC.pin.previousDomain, 'b3.example.com')
+  // 撤销 B 的旧操作：此时当前置顶已是 C → 必须判定 superseded，不覆盖 C
+  const stale = await undoPinOfficial(routes, pinB.pin.token)
+  assert.equal(stale.undo.applied, false)
+  assert.equal(stale.undo.reason, 'superseded')
+  assert.equal(stale.undo.currentDomain, 'c3.example.com')
+  assert.equal(stale.pinnedOfficials['撤销三'], 'c3.example.com')
+  // 服务端状态
+  const prefs = await invoke(routes, 'prefs')
+  assert.equal(prefs.body.pinnedOfficials['撤销三'], 'c3.example.com')
+  // 刷新后的界面：仍是 C 第一且 userPinned，A/B 均未置顶
+  const search = await searchSnapshot(routes, '撤销三', results)
+  assert.equal(search.results[0].host, 'c3.example.com')
+  assert.equal(search.results[0].userPinned, true)
+  assert.ok(!search.results.some(row => row.host === 'a3.example.com' && row.userPinned === true))
+  assert.ok(!search.results.some(row => row.host === 'b3.example.com' && row.userPinned === true))
+})
+
+test('置顶撤销 ④：主动「取消置顶」保持无条件删除，不恢复前值、不与撤销混用', async () => {
+  const routes = makeHarness()
+  await pinOfficial(routes, '撤销四', 'https://a4.example.com/')
+  const pinB = await pinOfficial(routes, '撤销四', 'https://b4.example.com/')
+  // 用户主动取消置顶（unpin_official）：直接清空，不恢复 A
+  let res = await invoke(routes, 'feedback', { method: 'POST', body: { action: 'unpin_official', query: '撤销四 官网' } })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(res.body.pinnedOfficials['撤销四'], undefined)
+  // 取消后 B 的旧撤销 token 不能复活 A（当前置顶不是该操作写入的 B）
+  const stale = await undoPinOfficial(routes, pinB.pin.token)
+  assert.equal(stale.undo.applied, false)
+  assert.equal(stale.undo.reason, 'superseded')
+  assert.equal(stale.pinnedOfficials['撤销四'], undefined)
+  // undo 请求缺少 token → 400 BAD_TOKEN（不是 BAD_DOMAIN / BAD_ACTION）
+  res = await invoke(routes, 'feedback', { method: 'POST', body: { action: 'undo_pin_official' } })
+  assert.equal(res.status, 400)
+  assert.equal(res.body.error, 'BAD_TOKEN')
+  res = await invoke(routes, 'feedback', { method: 'POST', body: { action: 'undo_pin_official', query: '撤销四' } })
+  assert.equal(res.status, 400)
+  assert.equal(res.body.error, 'BAD_TOKEN')
+  // 重新置顶 C：没有前值（因为当前无置顶），撤销后回到无置顶
+  const pinC = await pinOfficial(routes, '撤销四', 'https://c4.example.com/')
+  assert.equal(pinC.pin.previousDomain, null)
+  const undone = await undoPinOfficial(routes, pinC.pin.token)
+  assert.equal(undone.pinnedOfficials['撤销四'], undefined)
 })

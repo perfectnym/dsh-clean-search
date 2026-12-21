@@ -121,3 +121,50 @@ test('unpin_official / pin_official：归一化后为空的 query 抛 EMPTY_QUER
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('pinUndo 持久化：重启后撤销 B 仍恢复 A；B 的旧 token 不覆盖 C；A→B→C 旧撤销不外溢', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'clean-search-pinundo-'))
+  try {
+    const store = createPrefsStore({ dir })
+    const pinA = await store.applyFeedback({ action: 'pin_official', query: '菜百官网', domain: 'https://www.caibai.com.cn/' })
+    assert.equal(pinA.pin.previousDomain, null)
+    assert.ok(pinA.pin.token)
+    const pinB = await store.applyFeedback({ action: 'pin_official', query: '菜百', domain: 'https://b.example.com/' })
+    assert.equal(pinB.pin.previousDomain, 'caibai.com.cn')
+
+    // 前值与 token 落盘
+    const raw = JSON.parse(await readFile(join(dir, 'user-prefs.json'), 'utf8'))
+    assert.equal(raw.pinUndo[pinB.pin.token].previousDomain, 'caibai.com.cn')
+    assert.equal(raw.pinUndo[pinB.pin.token].domain, 'b.example.com')
+    assert.equal(raw.pinUndo[pinB.pin.token].key, '菜百')
+
+    // 模拟重启：新 store 从磁盘读，仍能凭 token 恢复前值 A
+    const store2 = createPrefsStore({ dir })
+    const undone = await store2.applyFeedback({ action: 'undo_pin_official', token: pinB.pin.token })
+    assert.equal(undone.undo.applied, true)
+    assert.equal(undone.undo.restored, 'caibai.com.cn')
+    assert.equal(undone.pinnedOfficials['菜百'], 'caibai.com.cn')
+
+    // 已消费的 token 不能重放
+    const replay = await store2.applyFeedback({ action: 'undo_pin_official', token: pinB.pin.token })
+    assert.equal(replay.undo.applied, false)
+    assert.equal(replay.undo.reason, 'unknown_token')
+    assert.equal(replay.pinnedOfficials['菜百'], 'caibai.com.cn')
+
+    // 再置顶 C，拿更早的 token 撤销 → C 必须保持
+    const pinC = await store2.applyFeedback({ action: 'pin_official', query: '菜百', domain: 'https://c.example.com/' })
+    assert.equal(pinC.pin.previousDomain, 'caibai.com.cn')
+    const stale = await store2.applyFeedback({ action: 'undo_pin_official', token: pinA.pin.token })
+    assert.equal(stale.undo.applied, false)
+    assert.equal(stale.undo.reason, 'superseded')
+    assert.equal(stale.pinnedOfficials['菜百'], 'c.example.com')
+
+    // 撤销 C 自己的操作 → 恢复 C 的前值 A（不是 B）
+    const undoC = await store2.applyFeedback({ action: 'undo_pin_official', token: pinC.pin.token })
+    assert.equal(undoC.undo.applied, true)
+    assert.equal(undoC.undo.restored, 'caibai.com.cn')
+    assert.equal(undoC.pinnedOfficials['菜百'], 'caibai.com.cn')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

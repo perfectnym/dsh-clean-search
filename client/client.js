@@ -1302,7 +1302,7 @@ window.__ModuleLoader__.load({
         try {
           const nextSnap = await getJson('/dsh-clean-search/api/feedback', {
             method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: payload.action, query: payload.query, domain: payload.domain }),
+            body: JSON.stringify({ action: payload.action, query: payload.query, domain: payload.domain, token: payload.token }),
           })
           if (nextSnap && nextSnap.pinnedOfficials) {
             setPrefsData({ pinnedOfficials: nextSnap.pinnedOfficials || {}, blockedDomains: nextSnap.blockedDomains || [] })
@@ -1320,9 +1320,14 @@ window.__ModuleLoader__.load({
                 undoPayload: { action: 'unblock_domain', query: payload.query, domain: payload.domain },
               }
             } else if (payload.action === 'pin_official') {
+              const pinInfo = nextSnap ? nextSnap.pin : undefined
               banner = {
                 message: t('undoPin').replace('{domain}', payload.domain),
-                undoPayload: { action: 'unpin_official', query: payload.query, domain: payload.domain },
+                // 0.3.6：撤销必须带服务端签发的一次性 token，由服务端恢复「本次置顶前值」。
+                // 不再复用 unpin_official：那会把后来写入的置顶也删掉（A→B 撤销后变成无置顶）。
+                undoPayload: pinInfo && typeof pinInfo.token === 'string' && pinInfo.token !== ''
+                  ? { action: 'undo_pin_official', token: pinInfo.token, query: payload.query, domain: payload.domain }
+                  : null,
               }
             } else if (payload.action === 'unpin_official') {
               banner = {

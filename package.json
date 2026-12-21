@@ -1,6 +1,6 @@
 {
   "name": "dsh-clean-search",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "private": true,
   "type": "module",
   "description": "清爽搜索：DSH 无广告搜索首页（官网优先、公司官网置顶 + 行情、特殊号码、天气、以图搜图）。",
