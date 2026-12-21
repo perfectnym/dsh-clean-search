@@ -7,13 +7,15 @@
 ## 功能
 
 - **无广告搜索**：DeepSeek Search API，结果按「考试官方 > 品牌/权威官网 > 其他」排序；内置广告域名库与营销文案特征，竞价/培训/医疗广告降权并打标
+- **意图感知重排（0.3.4）**：上游先召回 `fetchCount`（默认 28）条原始候选再在本地实时重排；识别寻址 / 下载 / 技术排障 / 消费评测 / 通用五类意图——「Python 下载」把第三方下载站降权并打标、技术排障优先一手文档、评测词压制排榜营销站；同时反媒体寄生商讯路径（`/shangxun/`、`/tuiguang/` 等）、反内容农场与 SEO 堆砌、剥离 `utm_*`/`bd_vid` 等追踪参数；标题/摘要高重合的搬运镜像去重并优先保留权威源；同域名超出 `maxPerDomain` 的结果折叠为可展开的「同站其余 N 条」
+- **越用越顺手**：每条结果悬停可「置顶官网 / 屏蔽此站」，保存在 `$DSH_HOME/clean-search/user-prefs.json`（跨会话记住，可随时在 `/api/prefs` 查看）
 - **公司官网置顶 + 行情配合**：搜索有股票行情的公司（A 股 / 港股 / 美股）时，公司官网固定第一条，行情 K 线/分时紧随其后，新闻等其他内容排在后面；A 股任意公司通过东方财富公开公司资料自动反查官网（如「伊利股份」→ yili.com）
 - **品牌与地区别名**：内置 116 条品牌/服务官网映射（菜百、谷歌、智谱、知网、知乎、12306…），支持地区站点别名（日亚 / 日本亚马逊 → `amazon.co.jp`）
 - **行情直连**：股票 / 外汇 / 期货 / 指数实时报价 + 日 K + 分时；中文公司名自动识别（「腾讯控股」→ 港股 00700）；纯数字查询只认完整 6 位 A 股代码（000002 → 万科 A）
 - **特殊号码**：36 个常用号码（110 / 119 / 120 / 114 / 12306 / 12345 / 12315 / 95588 / 10086 / 顺丰…），支持「纯号码」「号码 + 客服」「品牌 + 客服电话」三种识别；号码卡片带官网或拨打按钮
 - **天气**：Open-Meteo 免 key，含空气质量、穿衣指数、15 日预报、城市切换（本地记忆）
 - **以图搜图**：DeepSeek 联网图搜 + 多引擎兜底链接；大图上传前自动压缩；识别结果按 Markdown 排版、相似图为网格、来源网页为列表
-- **搜索体验**：搜索历史与联想（↑↓ / Tab）、6 小时结果缓存、URL 规范去重、失败可读提示、今日搜索用量统计、阅读模式、排序权重滑杆
+- **搜索体验**：搜索历史与联想（↑↓ / Tab）、6 小时原始候选缓存（每次请求按当前滑杆实时重排，不再被 10 条截断池限制）、URL 规范去重、失败可读提示、今日搜索用量统计、阅读模式（GBK/GB18030 自动识别）、排序权重滑杆
 - **深色模式**自适应
 
 ## 截图
@@ -36,7 +38,7 @@
 
 ## 安装
 
-需要已安装 DeepSeek Harness（0.2.x）。
+需要已安装 DeepSeek Harness（0.2.x / 0.3.x，已在 0.3.0-rc.4 上验证）。
 
 本地目录安装（开发用）：
 
@@ -55,7 +57,9 @@ dsh plugin --profile desktop add link:<path-to-this-repo>
 | 字段 | 默认 | 说明 |
 |---|---|---|
 | `city` | 上海 | 首页默认城市 |
-| `count` | 10 | 默认搜索结果条数 |
+| `count` | 10 | 默认搜索结果条数（1–50） |
+| `fetchCount` | 28 | 上游实际召回的原始候选数（10–50）；重排后按 `count` 截断。缓存存的是原始候选 |
+| `maxPerDomain` | 2 | 同一域名在首页最多直接展示条数（1–5），其余折叠进该域名最后一条结果的 `foldedResults` |
 | `cacheSeconds` | 21600 | 搜索结果缓存时长（秒） |
 | `officialOverrides` | `{}` | 自定义「名称 → 官网」映射，如 `{ "某平台": "example.com" }`，可补充品牌表未收录的站点 |
 
@@ -65,10 +69,13 @@ dsh plugin --profile desktop add link:<path-to-this-repo>
 
 ## 架构
 
-- Host 半：`index.js`（ESM），注册 `/dsh-clean-search/api/*` 路由（search / home / quote / kline / image-search / read / usage / status）
+- Host 半：`index.js`（ESM），注册 `/dsh-clean-search/api/*` 路由（search / home / quote / kline / image-search / read / usage / status / prefs / feedback）
+- 重排引擎：`ranker.js`（零依赖纯函数：URL 拓扑 / 意图分类 / 意图奖惩 / 反软广 / 近似去重 / 同域折叠）
+- 用户偏好：`prefs.js`（`$DSH_HOME/clean-search/user-prefs.json`：置顶官网 / 屏蔽域名）
 - 浏览器半：`client/client.js`，手写 `window.__ModuleLoader__` 线格式，只 `require('react')`
-- 本地数据：`$DSH_HOME/clean-search/`（搜索缓存与用量 JSONL）
+- 本地数据：`$DSH_HOME/clean-search/`（搜索缓存、用量 JSONL、user-prefs.json）
 - 无外部依赖，仅用 Node 内置模块
+- 测试：`npm test`（`node --test "tests/*.test.mjs"`，28 项离线单元 + 假 ctx 路由集成测试）；0.3.4 改造评估见 [docs/0.3.4-改造评估.md](docs/0.3.4-改造评估.md)
 
 ## 已知限制
 

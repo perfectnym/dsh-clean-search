@@ -1,6 +1,6 @@
 {
   "name": "dsh-clean-search",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "private": true,
   "type": "module",
   "description": "清爽搜索：DSH 无广告搜索首页（官网优先、公司官网置顶 + 行情、特殊号码、天气、以图搜图）。",
@@ -28,6 +28,8 @@
   },
   "files": [
     "index.js",
+    "ranker.js",
+    "prefs.js",
     "client",
     "cordis.patch.yml",
     "locale/*.json",
@@ -35,6 +37,9 @@
     "icon.svg",
     "README.md"
   ],
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\""
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

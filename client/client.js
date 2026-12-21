@@ -47,6 +47,7 @@ window.__ModuleLoader__.load({
       usageToday: '今日搜索 {n} 次 · 约 ¥{cost}',
       imageTimeout: '图搜超时（图片较大或网络较慢），请换小一点的图或稍后重试',
       call: '拨打', officialSite: '官网',
+      pinOfficial: '置顶官网', blockSite: '屏蔽此站', foldedMore: '展开同站其余 {n} 条', foldedLess: '收起同站其余结果',
     }
     const ENDICT = {
       nav: 'Clean Search', title: 'Clean Search', subtitle: 'No ads · Official sites first · Live markets',
@@ -82,6 +83,7 @@ window.__ModuleLoader__.load({
       usageToday: 'Searches today: {n} · about ¥{cost}',
       imageTimeout: 'Image search timed out (large image or slow network). Try a smaller image or retry later.',
       call: 'Call', officialSite: 'Website',
+      pinOfficial: 'Pin official', blockSite: 'Block site', foldedMore: 'Show {n} more from this site', foldedLess: 'Collapse',
     }
 
     let t = key => ZHDICT[key] ?? key
@@ -279,6 +281,21 @@ window.__ModuleLoader__.load({
 .sr-site{font-size:13px;color:var(--dsw-alias-label-secondary,#5c6570);white-space:nowrap;flex:none;}
 .sr-path{font-size:12px;color:var(--dsw-alias-label-tertiary,#8b93a1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
 .sr-badge{flex:none;font-size:11px;font-weight:700;color:var(--dsw-alias-brand-primary,#3d7bfd);border:1px solid rgba(61,123,253,.30);border-radius:4px;padding:0 5px;line-height:16px;}
+.sr-badge.warn{color:var(--dsw-alias-state-warn-primary,#b45309);border-color:rgba(180,83,9,.35);}
+.sr-badge.auth{color:var(--dsw-alias-state-success-primary,#15803d);border-color:rgba(21,128,61,.30);}
+.sr-fold{margin:2px 0 6px;}
+.sr-fold-btn{border:0;background:none;padding:0;font:inherit;font-size:12px;color:var(--dsw-alias-brand-primary,#3d7bfd);cursor:pointer;}
+.sr-fold-btn:hover{text-decoration:underline;}
+.sr-fold-list{margin-top:6px;padding-left:12px;border-left:2px solid var(--dsw-alias-border-l2,#e5e7eb);display:flex;flex-direction:column;gap:6px;}
+.sr-fold-item a{font-size:13px;color:var(--dsw-alias-label-primary,#1f2328);text-decoration:none;}
+.sr-fold-item a:hover{text-decoration:underline;}
+.sr-fold-snippet{font-size:12px;color:var(--dsw-alias-label-secondary,#5c6570);line-height:1.5;margin-top:2px;}
+.sr-act-right{display:flex;align-items:center;gap:10px;margin-left:auto;}
+.sr-act-right .sr-read{margin-left:0;}
+.sr-quick{display:inline-flex;gap:8px;opacity:0;transition:opacity .15s ease;}
+.sr-item:hover .sr-quick,.sr-item:focus-within .sr-quick{opacity:1;}
+.sr-quick-btn{border:0;background:none;padding:0;font:inherit;font-size:12px;color:var(--dsw-alias-label-tertiary,#8b93a1);cursor:pointer;}
+.sr-quick-btn:hover{color:var(--dsw-alias-brand-primary,#3d7bfd);}
 .sr-tag{flex:none;font-size:11px;color:var(--dsw-alias-state-warn-primary,#b45309);}
 .sr-title{display:block;font-size:18px;line-height:27px;font-weight:600;letter-spacing:.1px;color:#1a0dab;color:color-mix(in srgb,var(--dsw-alias-brand-primary,#1a0dab) 80%,#1a0dab);text-decoration:none;margin:0 0 7px;overflow-wrap:anywhere;}
 .sr-title:hover{text-decoration:underline;}
@@ -828,9 +845,27 @@ window.__ModuleLoader__.load({
           : h('a', { className: 'csearch-btn mini', href: special.website, target: '_blank', rel: 'noreferrer' }, t('officialSite')))
     }
 
-    function ResultsView({ data, query, onBack, onSearch, onImage, onRefresh, onRead, onOpenSort, focusTick }) {
+    function FoldedList({ item, t }) {
+      const [expanded, setExpanded] = useState(false)
+      const folded = Array.isArray(item.foldedResults) ? item.foldedResults : []
+      if (folded.length === 0) return null
+      return h('div', { className: 'sr-fold' },
+        h('button', {
+          type: 'button', className: 'sr-fold-btn', 'aria-expanded': expanded,
+          onClick: () => setExpanded(prev => !prev),
+        }, expanded ? t('foldedLess') : t('foldedMore').replace('{n}', String(folded.length))),
+        expanded
+          ? h('div', { className: 'sr-fold-list' }, folded.map((sub, idx) =>
+              h('div', { key: sub.url || idx, className: 'sr-fold-item' },
+                h('a', { href: sub.url, target: '_blank', rel: 'noreferrer' }, sub.title || sub.host || sub.url),
+                sub.snippet ? h('div', { className: 'sr-fold-snippet' }, sub.snippet) : null)))
+          : null)
+    }
+
+    function ResultsView({ data, query, onBack, onSearch, onImage, onRefresh, onRead, onOpenSort, focusTick, onFeedback }) {
       const [value, setValue] = useState(query ?? '')
       const results = data?.results ?? []
+      const totalCount = Number.isFinite(Number(data?.totalResults)) ? Number(data.totalResults) : results.length
       const hasChart = Boolean(data?.quote || data?.market)
       const chartAfter = data?.chartAfter === true && hasChart
       const cachedMinutes = data?.cached && data?.cachedAt
@@ -854,14 +889,29 @@ window.__ModuleLoader__.load({
           siteIcon(item.host),
           h('span', { className: 'sr-site' }, String(item.host || '').replace(/^www\./, '')),
           h('span', { className: 'sr-path' }, prettyPath(item.url)),
-          item.official ? h('span', { className: 'sr-badge' }, '✓ ' + t('official')) : null,
+          item.badge
+            ? h('span', { className: 'sr-badge' + (item.badge.type === 'warn' ? ' warn' : item.badge.type === 'authority' ? ' auth' : '') }, item.badge.text)
+            : (item.official ? h('span', { className: 'sr-badge' }, '✓ ' + t('official')) : null),
           item.sponsored ? h('span', { className: 'sr-tag' }, t(AD_LABEL[item.sponsoredKind] ?? 'sponsored')) : null),
         h('a', { className: 'sr-title', href: item.url, target: '_blank', rel: 'noreferrer', title: scoreTitle(item) },
           item.title || item.host),
         item.snippet ? h('div', { className: 'sr-snippet' }, item.snippet) : null,
+        Array.isArray(item.foldedResults) && item.foldedResults.length > 0 ? h(FoldedList, { item, t }) : null,
         h('div', { className: 'sr-actions' },
           h('span', { className: 'sr-date' }, item.date ? dateFormat(item.date) : ''),
-          h('button', { className: 'sr-read', onClick: () => onRead(item.url) }, t('read'))))
+          h('div', { className: 'sr-act-right' },
+            onFeedback
+              ? h('span', { className: 'sr-quick' },
+                  h('button', {
+                    type: 'button', className: 'sr-quick-btn', title: t('pinOfficial'),
+                    onClick: () => onFeedback({ action: 'pin_official', query, domain: item.domain || item.host }),
+                  }, t('pinOfficial')),
+                  h('button', {
+                    type: 'button', className: 'sr-quick-btn', title: t('blockSite'),
+                    onClick: () => onFeedback({ action: 'block_domain', query, domain: item.domain || item.host }),
+                  }, t('blockSite')))
+              : null,
+            h('button', { className: 'sr-read', onClick: () => onRead(item.url) }, t('read')))))
       const head = chartAfter ? results.slice(0, 1) : []
       const tail = chartAfter ? results.slice(1) : results
       const seconds = Number.isFinite(Number(data?.elapsedMs)) ? (Number(data.elapsedMs) / 1000).toFixed(2) : ''
@@ -880,7 +930,7 @@ window.__ModuleLoader__.load({
           h('button', { className: 'csearch-btn ghost icon', title: t('sortPrefs'), onClick: onOpenSort }, h(SortIcon))),
         h('div', { className: 'sr-toolbar' },
           h('div', { className: 'sr-stats' },
-            '找到 ' + results.length + ' 条结果' + (seconds === '' ? '' : '，用时 ' + seconds + ' 秒')
+            '找到 ' + totalCount + ' 条结果' + (seconds === '' ? '' : '，用时 ' + seconds + ' 秒')
             + (data?.cached ? '（缓存）' : '')),
           h('div', { className: 'sr-tools' },
             data?.cached
@@ -1153,6 +1203,18 @@ window.__ModuleLoader__.load({
         }
       }, [sliders])
 
+      const sendFeedback = useCallback(async (payload) => {
+        try {
+          await getJson('/dsh-clean-search/api/feedback', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: payload.action, query: payload.query, domain: payload.domain }),
+          })
+          await runSearch(payload.query || query)
+        } catch (error) {
+          setResultsError(error instanceof Error ? error.message : String(error))
+        }
+      }, [runSearch, query])
+
       const applySliders = useCallback(next => {
         setSliders(next)
         saveSliders(next)
@@ -1259,6 +1321,7 @@ window.__ModuleLoader__.load({
                       onRefresh: () => runSearch(query, { fresh: true }),
                       onRead: url => setReaderUrl(url),
                       onOpenSort: () => setSortOpen(true),
+                      onFeedback: sendFeedback,
                       focusTick,
                     }))
             : null,

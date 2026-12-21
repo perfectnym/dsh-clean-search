@@ -15,6 +15,8 @@ import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { lookup } from 'node:dns/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { rerankSearchResults, isBlockedHost, normalizeBlockedDomain } from './ranker.js'
+import { createPrefsStore, normalizePrefsQuery } from './prefs.js'
 
 export const name = 'clean-search'
 
@@ -22,7 +24,15 @@ export const name = 'clean-search'
 export const inject = ['webServer']
 
 const API = '/dsh-clean-search/api'
-const DEFAULTS = Object.freeze({ city: '上海', count: 10, cacheSeconds: 21600, officialOverrides: {} })
+const VERSION = '0.3.4'
+const DEFAULTS = Object.freeze({
+  city: '上海',
+  count: 10,
+  fetchCount: 28,
+  maxPerDomain: 2,
+  cacheSeconds: 21600,
+  officialOverrides: {},
+})
 
 const WEATHER_TEXT = {
   0: '晴', 1: '多云', 2: '多云', 3: '阴', 45: '雾', 48: '雾凇',
@@ -904,6 +914,70 @@ function extractArticle(html) {
   return { title, content: text.slice(0, 20000), length: text.length, truncated: text.length > 20000 }
 }
 
+/** 阅读模式：响应体上限 2MB（流式读取，超限截断并取消剩余传输）。 */
+const READ_MAX_BYTES = 2 * 1024 * 1024
+
+function normalizeCharset(label) {
+  const l = String(label ?? '').trim().toLowerCase()
+  if (/^(gbk|gb2312|gb18030|x-gbk|gb_2312-80|csgb2312)$/.test(l)) return 'gb18030'
+  if (/^utf-?8$/.test(l)) return 'utf-8'
+  if (/^(big5|big5-hkscs|utf-16le|utf-16be)$/.test(l)) return l
+  return 'utf-8'
+}
+
+/** 自动嗅探编码：Content-Type → <meta charset> → http-equiv → 默认 UTF-8。 */
+function sniffCharset(buffer, contentType) {
+  const fromHeader = /charset\s*=\s*["']?\s*([\w-]+)/i.exec(String(contentType ?? ''))
+  if (fromHeader) return normalizeCharset(fromHeader[1])
+  const head = Buffer.from(buffer.subarray(0, 4096)).toString('latin1')
+  const meta = /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(head)
+  if (meta) return normalizeCharset(meta[1])
+  const equiv = /<meta[^>]+content\s*=\s*["'][^"']*charset\s*=\s*([\w-]+)/i.exec(head)
+  if (equiv) return normalizeCharset(equiv[1])
+  return 'utf-8'
+}
+
+/** 解码网页字节：支持 UTF-8 / GB18030（GBK / GB2312 兼容）。 */
+function decodeHtmlBuffer(buffer, contentType) {
+  const charset = sniffCharset(buffer, contentType)
+  try {
+    return { charset, text: new TextDecoder(charset, { fatal: false }).decode(buffer) }
+  } catch {
+    return { charset: 'utf-8', text: new TextDecoder('utf-8', { fatal: false }).decode(buffer) }
+  }
+}
+
+/** 流式读取并做最大字节数硬截断（超出取消读取，防大页面/无限流占满内存）。 */
+async function readLimitedBody(response, maxBytes) {
+  if (response.body === null || response.body === undefined || typeof response.body.getReader !== 'function') {
+    const whole = new Uint8Array(await response.arrayBuffer())
+    if (whole.byteLength <= maxBytes) return { bytes: Buffer.from(whole), truncated: false }
+    return { bytes: Buffer.from(whole.subarray(0, maxBytes)), truncated: true }
+  }
+  const reader = response.body.getReader()
+  const chunks = []
+  let total = 0
+  let truncated = false
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value === undefined) continue
+      if (total + value.byteLength > maxBytes) {
+        chunks.push(Buffer.from(value.subarray(0, maxBytes - total)))
+        truncated = true
+        await reader.cancel().catch(() => {})
+        break
+      }
+      chunks.push(Buffer.from(value))
+      total += value.byteLength
+    }
+  } finally {
+    try { reader.releaseLock() } catch { /* 忽略 */ }
+  }
+  return { bytes: Buffer.concat(chunks), truncated }
+}
+
 /** 单个 IP 是否内网/保留地址（同步）。 */
 function isPrivateAddress(address) {
   const value = String(address ?? '').toLowerCase()
@@ -947,26 +1021,19 @@ async function isPrivateHost(host) {
   }
 }
 
-/** 同站最多 2 条，其余沉到后面；保证前列不被一个站点占满。 */
-function diversifyByHost(rows) {
-  const counts = new Map()
-  const kept = []
-  const deferred = []
-  for (const row of rows) {
-    const count = counts.get(row.host) ?? 0
-    if (count >= 2) { deferred.push(row); continue }
-    counts.set(row.host, count + 1)
-    kept.push(row)
-  }
-  return [...kept, ...deferred]
-}
-
-/** 官网优先排序：考试官方 > 意图匹配的权威/品牌官网 > 其他；广告降权、门户微降、URL 规范化去重、分项评分。 */
-function rank(results, query, exam, weightOptions = {}) {
+/**
+ * 官网优先排序：考试官方 > 意图匹配的权威/品牌官网 > 其他；广告降权、门户微降、URL 规范化去重、分项评分。
+ * 0.3.4 起末尾交给 ranker.js：意图路由、反软广/内容农场/追踪参数、近似去重与同域名折叠。
+ */
+function rank(results, query, exam, options = {}) {
+  const weightOptions = options
+  const extraOfficialHosts = options.extraOfficialHosts ?? []
+  const pinnedOfficialDomain = options.pinnedOfficialDomain ?? ''
+  const blockedDomains = options.blockedDomains ?? []
   const tokens = String(query).toLowerCase().split(/[\s,，。.!！?？:：/|-]+/).filter(t => t.length >= 2)
   const examHosts = (exam?.official ?? []).map(row => row.host)
   const intentOfficial = INTENT_OFFICIAL.test(query)
-  const brandHosts = resolveBrand(query)?.hosts ?? []
+  const brandHosts = [...new Set([...(resolveBrand(query)?.hosts ?? []), ...extraOfficialHosts])]
   const { weights, officialBoost } = weightsFromSliders(weightOptions)
   const seen = new Set()
   const rows = []
@@ -1041,7 +1108,15 @@ function rank(results, query, exam, weightOptions = {}) {
     if (a.tier !== b.tier) return b.tier - a.tier
     return b.score - a.score
   })
-  return diversifyByHost(rows)
+  return rerankSearchResults(rows, query, {
+    sliders: { rel: weightOptions.rel, fresh: weightOptions.freshW, off: weightOptions.off },
+    officialHosts: brandHosts,
+    pinnedOfficialDomain,
+    blockedDomains,
+    hooks: { isAuthorityHost, adHostKind },
+    maxPerDomain: options.maxPerDomain ?? 2,
+    limit: options.limit ?? 10,
+  })
 }
 
 /** 按名称查股票（腾讯 smartbox，GBK + \uXXXX 转义）；命中返回 { symbol, name }。 */
@@ -1123,7 +1198,8 @@ async function eastmoneyWebsite(symbol, cache) {
     const prefix = symbol.slice(0, 2) === 'sh' ? 'SH' : symbol.slice(0, 2) === 'sz' ? 'SZ' : 'BJ'
     const response = await fetch(`https://emweb.securities.eastmoney.com/PC_HSF10/CompanySurvey/PageAjax?code=${prefix}${symbol.slice(2)}`, {
       headers: { 'user-agent': 'Mozilla/5.0', referer: 'https://emweb.securities.eastmoney.com/' },
-      signal: timeout(8000),
+      // 官网反查只做加分项：短超时，慢/挂都不拖主搜索响应（0.3.4）
+      signal: timeout(2000),
     })
     if (!response.ok) return undefined
     const text = await response.text()
@@ -1619,9 +1695,11 @@ export function apply(ctx, rawConfig = {}) {
   const config = { ...DEFAULTS, ...(rawConfig ?? {}) }
   applyOfficialOverrides(config.officialOverrides)
   const cache = new Map()
+  const prefs = createPrefsStore({ dir: usageDir() })
 
   ctx.inject(['webServer'], (host) => {
     void loadSearchCache(config)
+    void prefs.ready()
     const connection = ctx.get('connection')
     const admit = connection !== undefined && typeof connection.requestRejection === 'function'
       ? (request) => connection.requestRejection(request)
@@ -1635,10 +1713,13 @@ export function apply(ctx, rawConfig = {}) {
 
     route(`${API}/status`, handle(async () => ({
       ok: true,
-      version: '0.1.5',
+      version: VERSION,
       city: config.city,
       hasDeepSeekKey: (await deepseekKey(ctx)) !== undefined,
       searchEngine: 'deepseek-search-api',
+      fetchCount: Number(config.fetchCount) || 28,
+      maxPerDomain: Number(config.maxPerDomain) || 2,
+      prefs: await prefs.ready(),
     })))
 
     route(`${API}/home`, handle(async (request) => {
@@ -1656,6 +1737,12 @@ export function apply(ctx, rawConfig = {}) {
       const query = Array.from(rawQuery).slice(0, 128).join('')
       const rawCount = Number(url.searchParams.get('count') ?? config.count)
       const count = Number.isFinite(rawCount) ? Math.min(Math.max(Math.round(rawCount), 1), 50) : config.count
+      // 0.3.4：上游先多召回（fetchCount，默认 28），本地意图重排后按 count 截断；缓存存的是原始候选
+      const configuredFetch = Number(config.fetchCount)
+      const fetchCount = Math.min(50, Math.max(Number.isFinite(configuredFetch) && configuredFetch > 0 ? Math.round(configuredFetch) : 28, count))
+      const prefsSnap = await prefs.ready()
+      const pinnedDomain = prefsSnap.pinnedOfficials[normalizePrefsQuery(query)] ?? ''
+      const blockedDomains = prefsSnap.blockedDomains
       const fresh = url.searchParams.get('fresh') === '1'
       const slider = name => {
         const raw = url.searchParams.get(name)
@@ -1681,7 +1768,7 @@ export function apply(ctx, rawConfig = {}) {
       const chartSymbol = suggestion?.klineSymbol ?? market?.symbol
       try {
         const [search, chart, official] = await Promise.all([
-          searchSources(ctx, searchQuery, count, config, { fresh }),
+          searchSources(ctx, searchQuery, fetchCount, config, { fresh }),
           market === undefined ? Promise.resolve(null) : (async () => {
             try {
               const quote = await quoteFor(market.symbol)
@@ -1693,10 +1780,22 @@ export function apply(ctx, rawConfig = {}) {
               return { market: hasData ? market : null, quote: hasData ? quote : null, day, minute }
             } catch { return { market: null, quote: null, day: null, minute: null } }
           })(),
-          resolveCompanyOfficial(query, market, cache),
+          resolveCompanyOfficial(query, market, cache).catch(() => undefined),
         ])
-        let ranked = rank(search.results, query, exam, weightOptions)
-        const synthetic = (title, host, snippet) => ({
+        // 已知官网集合：品牌表 / 考试官方 / 公司官网（品牌或东财反查）/ 地区别名 / 用户置顶
+        const extraOfficialHosts = [official?.host, officialAlias?.host, pinnedDomain]
+          .filter(value => typeof value === 'string' && value !== '')
+        const rankOut = rank(search.results, query, exam, {
+          ...weightOptions,
+          extraOfficialHosts,
+          pinnedOfficialDomain: pinnedDomain,
+          blockedDomains,
+          maxPerDomain: Number(config.maxPerDomain) || 2,
+          limit: count,
+        })
+        let ranked = rankOut.results
+        const rankIntent = rankOut.intent
+        const synthetic = (title, host, snippet, badgeText = '官方站点') => ({
           title,
           url: 'https://' + host + '/',
           host,
@@ -1709,30 +1808,39 @@ export function apply(ctx, rawConfig = {}) {
           sponsored: false,
           sponsoredKind: undefined,
           tier: 2,
+          badge: { type: 'official', text: badgeText },
+          foldedResults: [],
+          domain: host,
           scores: { title: 1, snippet: 0, rank: 0, quality: 1, freshness: 1, total: 1 },
           score: 999,
         })
         // 考试类：搜索引擎没召回官方站时，把官方入口补到最前（保证用户总能点到官方报名入口）
         if (exam !== undefined) {
-          const missing = exam.official.filter(official => !ranked.some(row => hostMatches(row.host, official.host)))
+          const missing = exam.official.filter(official => !isBlockedHost(official.host, blockedDomains)
+            && !ranked.some(row => hostMatches(row.host, official.host)))
           if (missing.length > 0) {
-            ranked = [...missing.map(official => synthetic(official.name + ' · 官方入口', official.host, '官方报名 / 信息入口')), ...ranked]
+            ranked = [...missing.map(official => synthetic(official.name + ' · 官方入口', official.host, '官方报名 / 信息入口', '官方报名入口')), ...ranked]
           }
         }
-        // 有股票行情的公司：官网永远第一条（品牌表 / A 股东财公司资料反查）
+        // 有股票行情的公司：官网永远第一条（品牌表 / A 股东财公司资料反查）；用户屏蔽的官网不强制置顶
         if (special === undefined) {
-          if (official !== undefined) {
+          if (official !== undefined && !isBlockedHost(official.host, blockedDomains)) {
             const officialIndex = ranked.findIndex(row => hostMatches(row.host, official.host))
             if (officialIndex < 0) {
               ranked = [synthetic(official.name, official.host, official.source === 'eastmoney' ? '公司官方网站（公开公司资料）' : '官方网站'), ...ranked]
             } else if (officialIndex > 0) {
               const [row] = ranked.splice(officialIndex, 1)
-              ranked = [{ ...row, official: true, tier: 2 }, ...ranked]
+              ranked = [{ ...row, official: true, tier: 2, badge: row.badge ?? { type: 'official', text: '官方站点' } }, ...ranked]
             }
-          } else if (brand !== undefined) {
+          } else if (brand !== undefined && !isBlockedHost(brand.hosts[0], blockedDomains)) {
             // 品牌但未匹配到官网记录（兜底）
             const hasOfficial = ranked.some(row => brand.hosts.some(domain => hostMatches(row.host, domain)))
             if (!hasOfficial) ranked = [synthetic(brand.name, brand.hosts[0], '官方网站'), ...ranked]
+          }
+          // 用户手动置顶的官网：上游没召回时也补一条
+          if (pinnedDomain !== '' && !isBlockedHost(pinnedDomain, blockedDomains)
+            && !ranked.some(row => hostMatches(row.host, pinnedDomain))) {
+            ranked = [synthetic(query + ' · 官网（你置顶的）', pinnedDomain, '你在本机置顶的官方网站'), ...ranked]
           }
         }
         // 特殊号码（110 / 12306 / 95588…）：号码信息永远第一条
@@ -1741,11 +1849,12 @@ export function apply(ctx, rawConfig = {}) {
             ? (() => { try { return new URL(special.website).hostname.replace(/^www\./, '') } catch { return special.number } })()
             : special.number
           ranked = [{
-            ...synthetic(special.number + ' · ' + special.name, numberHost, special.desc),
+            ...synthetic(special.number + ' · ' + special.name, numberHost, special.desc, '官方号码'),
             url: special.website !== '' ? special.website : 'tel:' + special.number,
             special: true,
           }, ...ranked]
         }
+        const totalResults = ranked.reduce((n, row) => n + 1 + (Array.isArray(row.foldedResults) ? row.foldedResults.length : 0), 0)
         await appendUsage({
           ts: new Date().toISOString(), query, count, ok: true,
           elapsedMs: Date.now() - startedAt, engine: search.engine, cached: search.cached,
@@ -1763,6 +1872,8 @@ export function apply(ctx, rawConfig = {}) {
           day: chart?.day ?? null,
           minute: chart?.minute ?? null,
           results: ranked,
+          totalResults,
+          intent: rankIntent,
           engine: search.engine,
           cached: search.cached,
           cachedAt: search.cachedAt,
@@ -1781,6 +1892,27 @@ export function apply(ctx, rawConfig = {}) {
     }))
 
     route(`${API}/usage`, handle(async () => await usageStats()))
+
+    route(`${API}/prefs`, handle(async (request) => {
+      if (request.method !== 'GET') throw httpError(405, 'METHOD_NOT_ALLOWED')
+      return { ok: true, ...(await prefs.ready()) }
+    }))
+
+    // 用户反馈：屏蔽域名 / 置顶官网（存在 $DSH_HOME/clean-search/user-prefs.json，越用越顺手）
+    route(`${API}/feedback`, handle(async (request) => {
+      if (request.method !== 'POST') throw httpError(405, 'METHOD_NOT_ALLOWED')
+      const rawBody = await readBody(request, 64 * 1024)
+      let payload
+      try { payload = JSON.parse(rawBody.toString('utf8')) } catch { throw httpError(400, 'BAD_JSON') }
+      const action = String(payload?.action ?? '')
+      if (!['block_domain', 'unblock_domain', 'pin_official'].includes(action)) throw httpError(400, 'BAD_ACTION')
+      const query = String(payload?.query ?? '').slice(0, 128)
+      const domain = String(payload?.domain ?? '')
+      if (normalizeBlockedDomain(domain) === '') throw httpError(400, 'BAD_DOMAIN')
+      if (action === 'pin_official' && normalizePrefsQuery(query) === '') throw httpError(400, 'EMPTY_QUERY')
+      const snapshot = await prefs.applyFeedback({ action, query, domain })
+      return { ok: true, ...snapshot }
+    }))
 
     route(`${API}/read`, handle(async (request) => {
       if (request.method !== 'GET') throw httpError(405, 'METHOD_NOT_ALLOWED')
@@ -1818,17 +1950,19 @@ export function apply(ctx, rawConfig = {}) {
         throw httpError(415, 'UNSUPPORTED_TYPE')
       }
       const declared = Number(fetched.headers.get('content-length') ?? NaN)
-      if (Number.isFinite(declared) && declared > 3 * 1024 * 1024) throw httpError(413, 'PAGE_TOO_LARGE')
-      const buffer = await fetched.arrayBuffer()
-      if (buffer.byteLength > 3 * 1024 * 1024) throw httpError(413, 'PAGE_TOO_LARGE')
-      const article = extractArticle(new TextDecoder('utf-8').decode(buffer))
+      if (Number.isFinite(declared) && declared > READ_MAX_BYTES) throw httpError(413, 'PAGE_TOO_LARGE')
+      const limited = await readLimitedBody(fetched, READ_MAX_BYTES)
+      if (limited.bytes.length === 0) throw httpError(502, 'NO_CONTENT')
+      const decoded = decodeHtmlBuffer(limited.bytes, contentType)
+      const article = extractArticle(decoded.text)
       if (article.content.length === 0) throw httpError(502, 'NO_CONTENT')
       return {
         url: target,
         title: article.title,
         content: article.content,
         length: article.length,
-        truncated: article.truncated,
+        truncated: article.truncated || limited.truncated,
+        encoding: decoded.charset,
       }
     }))
 

@@ -4,3 +4,7 @@
       config:
         city: 上海
         count: 10
+        # 0.3.4：上游先多召回 fetchCount 条原始候选，本地意图重排后再按 count 截断
+        fetchCount: 28
+        # 同一域名在首页最多直接展示条数，其余折叠进该域名最后一条结果的 foldedResults
+        maxPerDomain: 2
