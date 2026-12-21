@@ -1,6 +1,6 @@
 {
   "name": "dsh-clean-search",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "type": "module",
   "description": "清爽搜索：DSH 无广告搜索首页（官网优先、公司官网置顶 + 行情、特殊号码、天气、以图搜图）。",
@@ -14,7 +14,7 @@
     "weather",
     "stock"
   ],
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "https://github.com/perfectnym/dsh-clean-search.git"

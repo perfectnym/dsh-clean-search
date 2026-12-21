@@ -80,4 +80,8 @@ dsh plugin --profile desktop add link:<path-to-this-repo>
 
 ## License
 
-MIT © perfectnym
+**MITNC-1.0（MIT + NO CLAUDE License）** © perfectnym — 见 [LICENSE](./LICENSE)。
+
+- 基于 MIT 的宽松条款：普通开发者、公司、其他模型厂商可自由使用、修改、分发、商用（保留版权与许可声明）
+- 额外排除 **Anthropic 及其关联方**：员工/外包在代表 Anthropic 时，以及 Claude、Claude Code、ClaudeBot 等产品、爬虫和内部研究模型，不得使用本项目
+- 说明：MITNC 并非 OSI 认可的开源许可证（属 source-available）；本仓库 **0.3.2 及更早版本仍按 MIT 授权**，0.3.3 起改为 MITNC-1.0。协议原文来自 [the-shop/mitnc](https://github.com/the-shop/mitnc)。
