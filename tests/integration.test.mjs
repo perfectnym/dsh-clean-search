@@ -85,7 +85,7 @@ test('GET /status：版本、默认配置与偏好快照', async () => {
   const res = await invoke(routes, 'status')
   assert.equal(res.status, 200)
   assert.equal(res.body.ok, true)
-  assert.equal(res.body.version, '0.3.4')
+  assert.equal(res.body.version, '0.3.5')
   assert.equal(res.body.fetchCount, 28)
   assert.equal(res.body.maxPerDomain, 2)
   assert.ok(res.body.prefs && Array.isArray(res.body.prefs.blockedDomains))
@@ -288,4 +288,62 @@ test('GET /read：不支持的 Content-Type → 415', async () => {
     assert.equal(res.status, 415)
     assert.equal(res.body.error, 'UNSUPPORTED_TYPE')
   })
+})
+
+test('置顶结果带 userPinned；unpin_official（不传 domain）后取消置顶并恢复', async () => {
+  const routes = makeHarness()
+  let res = await invoke(routes, 'feedback', {
+    method: 'POST',
+    body: { action: 'pin_official', query: '闭环测试 官网', domain: 'https://www.pinned2.example.com/' },
+  })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(res.body.pinnedOfficials['闭环测试'], 'pinned2.example.com')
+  const results = [
+    { title: '闭环测试 博客', url: 'https://blog.example.net/2', snippet: '普通结果', rerank_score: 9, authority: 0 },
+    { title: '闭环测试 官网', url: 'https://pinned2.example.com/1', snippet: '官网内容', rerank_score: 5, authority: 0 },
+  ]
+  await withFetch(searchFetch(results), async () => {
+    let search = await invoke(routes, 'search', { query: { q: '闭环测试' } })
+    assert.equal(search.status, 200, JSON.stringify(search.body).slice(0, 300))
+    assert.equal(search.body.results[0].host, 'pinned2.example.com')
+    assert.equal(search.body.results[0].userPinned, true)
+    assert.equal(search.body.results[0].pinnedQueryKey, '闭环测试')
+    // unpin：不带 domain，不应误报 BAD_DOMAIN
+    res = await invoke(routes, 'feedback', { method: 'POST', body: { action: 'unpin_official', query: '闭环测试 官网' } })
+    assert.equal(res.status, 200, JSON.stringify(res.body))
+    assert.equal(res.body.pinnedOfficials['闭环测试'], undefined)
+    search = await invoke(routes, 'search', { query: { q: '闭环测试', fresh: '1' } })
+    assert.equal(search.status, 200, JSON.stringify(search.body).slice(0, 300))
+    assert.ok(search.body.results.every(row => row.host !== 'pinned2.example.com') || search.body.results.every(row => row.userPinned !== true))
+    assert.ok(!search.body.results.some(row => row.userPinned === true))
+    assert.ok(!search.body.results.some(row => String(row.title).includes('你置顶的')))
+  })
+})
+
+test('缓存键归一化：大小写/空白差异命中同一批原始候选（cacheHit:true）', async () => {
+  const routes = makeHarness()
+  let deepseekCalls = 0
+  const results = [
+    { title: 'Python下载 官方页面', url: 'https://www.python.org/downloads/', snippet: 'python 下载', rerank_score: 9, authority: 0 },
+    { title: 'Python下载 教程', url: 'https://example.org/python', snippet: 'python 下载教程', rerank_score: 7, authority: 0 },
+  ]
+  await withFetch(searchFetch(results, () => { deepseekCalls += 1 }), async () => {
+    const first = await invoke(routes, 'search', { query: { q: 'Python下载' } })
+    assert.equal(first.status, 200, JSON.stringify(first.body).slice(0, 300))
+    assert.equal(first.body.cacheHit, false)
+    assert.equal(first.body.fetchCount, 28)
+    assert.equal(deepseekCalls, 1)
+    const second = await invoke(routes, 'search', { query: { q: 'python下载', rel: '40', freshW: '70', off: '90' } })
+    assert.equal(second.status, 200, JSON.stringify(second.body).slice(0, 300))
+    assert.equal(second.body.cacheHit, true)
+    assert.equal(deepseekCalls, 1)
+    assert.equal(second.body.fetchCount, 28)
+  })
+})
+
+test('unpin_official 空查询返回 400 EMPTY_QUERY（不误报 BAD_DOMAIN）', async () => {
+  const routes = makeHarness()
+  const res = await invoke(routes, 'feedback', { method: 'POST', body: { action: 'unpin_official', query: '官网' } })
+  assert.equal(res.status, 400)
+  assert.equal(res.body.error, 'EMPTY_QUERY')
 })

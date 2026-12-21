@@ -16,7 +16,7 @@ import { lookup } from 'node:dns/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { rerankSearchResults, isBlockedHost, normalizeBlockedDomain } from './ranker.js'
-import { createPrefsStore, normalizePrefsQuery } from './prefs.js'
+import { createPrefsStore, normalizePinQuery } from './prefs.js'
 
 export const name = 'clean-search'
 
@@ -24,7 +24,7 @@ export const name = 'clean-search'
 export const inject = ['webServer']
 
 const API = '/dsh-clean-search/api'
-const VERSION = '0.3.4'
+const VERSION = '0.3.5'
 const DEFAULTS = Object.freeze({
   city: '上海',
   count: 10,
@@ -665,9 +665,15 @@ async function deepseekSearch(ctx, query, count, ms = 20000) {
   return data.results
 }
 
+/** 0.3.5：原始候选缓存键归一化（NFKC / 小写 / 去空白）——大小写、全角、连续空格不再穿透缓存。 */
+function buildRawSearchCacheKey(rawQuery, fetchCount) {
+  const normQ = String(rawQuery ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '')
+  return 'search:' + normQ + '|' + fetchCount
+}
+
 /** 搜索：Search API 优先（带 6h 缓存），失败时降级 DSH 的 ctx.web 服务并返回 notice。 */
 async function searchSources(ctx, query, count, config, options = {}) {
-  const key = `search:${query}|${count}`
+  const key = buildRawSearchCacheKey(query, count)
   if (options.fresh !== true) {
     const hit = searchCache.get(key)
     if (hit !== undefined && Date.now() - Number(hit.at ?? 0) < cacheTtlMs(config)) {
@@ -1741,7 +1747,8 @@ export function apply(ctx, rawConfig = {}) {
       const configuredFetch = Number(config.fetchCount)
       const fetchCount = Math.min(50, Math.max(Number.isFinite(configuredFetch) && configuredFetch > 0 ? Math.round(configuredFetch) : 28, count))
       const prefsSnap = await prefs.ready()
-      const pinnedDomain = prefsSnap.pinnedOfficials[normalizePrefsQuery(query)] ?? ''
+      const pinKey = normalizePinQuery(query)
+      const pinnedDomain = prefsSnap.pinnedOfficials[pinKey] ?? ''
       const blockedDomains = prefsSnap.blockedDomains
       const fresh = url.searchParams.get('fresh') === '1'
       const slider = name => {
@@ -1854,6 +1861,12 @@ export function apply(ctx, rawConfig = {}) {
             special: true,
           }, ...ranked]
         }
+        // 0.3.5：命中用户置顶的官网行（含自动合成卡）打 userPinned，前端按钮切换为「取消置顶」
+        if (pinnedDomain !== '' && !isBlockedHost(pinnedDomain, blockedDomains)) {
+          ranked = ranked.map(row => (row.host && hostMatches(row.host, pinnedDomain))
+            ? { ...row, userPinned: true, pinnedQueryKey: pinKey }
+            : row)
+        }
         const totalResults = ranked.reduce((n, row) => n + 1 + (Array.isArray(row.foldedResults) ? row.foldedResults.length : 0), 0)
         await appendUsage({
           ts: new Date().toISOString(), query, count, ok: true,
@@ -1874,6 +1887,8 @@ export function apply(ctx, rawConfig = {}) {
           results: ranked,
           totalResults,
           intent: rankIntent,
+          cacheHit: search.cached === true,
+          fetchCount,
           engine: search.engine,
           cached: search.cached,
           cachedAt: search.cachedAt,
@@ -1905,11 +1920,16 @@ export function apply(ctx, rawConfig = {}) {
       let payload
       try { payload = JSON.parse(rawBody.toString('utf8')) } catch { throw httpError(400, 'BAD_JSON') }
       const action = String(payload?.action ?? '')
-      if (!['block_domain', 'unblock_domain', 'pin_official'].includes(action)) throw httpError(400, 'BAD_ACTION')
+      if (!['block_domain', 'unblock_domain', 'pin_official', 'unpin_official'].includes(action)) throw httpError(400, 'BAD_ACTION')
       const query = String(payload?.query ?? '').slice(0, 128)
       const domain = String(payload?.domain ?? '')
-      if (normalizeBlockedDomain(domain) === '') throw httpError(400, 'BAD_DOMAIN')
-      if (action === 'pin_official' && normalizePrefsQuery(query) === '') throw httpError(400, 'EMPTY_QUERY')
+      // unpin_official 只需要 query（归一化后），不要求 domain，避免误报 BAD_DOMAIN
+      if (action === 'unpin_official') {
+        if (normalizePinQuery(query) === '') throw httpError(400, 'EMPTY_QUERY')
+      } else {
+        if (normalizeBlockedDomain(domain) === '') throw httpError(400, 'BAD_DOMAIN')
+        if (action === 'pin_official' && normalizePinQuery(query) === '') throw httpError(400, 'EMPTY_QUERY')
+      }
       const snapshot = await prefs.applyFeedback({ action, query, domain })
       return { ok: true, ...snapshot }
     }))

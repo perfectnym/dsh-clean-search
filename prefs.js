@@ -4,17 +4,36 @@
  * 存储：$DSH_HOME/clean-search/user-prefs.json
  *   { "pinnedOfficials": { "菜百": "caibai.com.cn" }, "blockedDomains": ["example.com"] }
  * 写入采用原子替换（tmp + rename），读失败时退化为空记忆，不影响搜索。
+ *
+ * 0.3.5：置顶查询归一化函数 normalizePinQuery 为单一真源（写/取消/查询共用）；
+ *        新增 unpin_official（取消置顶，幂等；空查询抛 EMPTY_QUERY）。
  */
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { normalizeBlockedDomain } from './ranker.js'
 
-/** 与查询的置顶 key 对齐：去掉"官网/官方/网站/首页/登录/入口"等修饰并折叠空白。 */
-export function normalizePrefsQuery(query) {
-  return String(query ?? '').trim().toLowerCase()
-    .replace(/(官网|官方|网站|首页|登录|入口|\s+)/g, '')
+/**
+ * 置顶查询的归一化（单一真源，index.js / prefs.js 共用）：
+ * NFKC → 去首尾空白 → 小写 → 去所有空白 → 去掉结尾的 官网/官方网站/官方/网站/首页/登录/入口 → 截断 64 字符。
+ */
+export function normalizePinQuery(rawQuery = '') {
+  return String(rawQuery ?? '').normalize('NFKC').trim().toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/\s*(官网|官方网站|官方|网站|首页|登录|入口)\s*$/g, '')
+    .trim()
     .slice(0, 64)
+}
+
+/** 向后兼容别名（0.3.4 起的名字）。 */
+export function normalizePrefsQuery(query) {
+  return normalizePinQuery(query)
+}
+
+function emptyError(code) {
+  const error = new Error(code)
+  error.code = code
+  return error
 }
 
 function cleanState(parsed) {
@@ -23,7 +42,7 @@ function cleanState(parsed) {
     : {}
   const cleanedPinned = {}
   for (const [key, value] of Object.entries(pinned)) {
-    const k = normalizePrefsQuery(key)
+    const k = normalizePinQuery(key)
     const v = normalizeBlockedDomain(value)
     if (k !== '' && v !== '') cleanedPinned[k] = v
   }
@@ -80,19 +99,32 @@ export function createPrefsStore({ dir }) {
   }
 
   /**
-   * @param {{action:'block_domain'|'unblock_domain'|'pin_official', query?:string, domain:string}} input
+   * @param {{action:'block_domain'|'unblock_domain'|'pin_official'|'unpin_official', query?:string, domain?:string}} input
    */
   async function applyFeedback({ action, query = '', domain = '' } = {}) {
     await ready()
+
+    // 取消置顶：只需 query（归一化后的 key），不要求 domain；重复取消幂等
+    if (action === 'unpin_official') {
+      const pinKey = normalizePinQuery(query)
+      if (pinKey === '') throw emptyError('EMPTY_QUERY')
+      if (Object.prototype.hasOwnProperty.call(state.pinnedOfficials, pinKey)) {
+        delete state.pinnedOfficials[pinKey]
+        await save()
+      }
+      return getSnapshot()
+    }
+
     const cleanDomain = normalizeBlockedDomain(domain)
     if (cleanDomain === '') return getSnapshot()
+
     if (action === 'block_domain') {
       if (!state.blockedDomains.includes(cleanDomain)) state.blockedDomains.push(cleanDomain)
     } else if (action === 'unblock_domain') {
       state.blockedDomains = state.blockedDomains.filter(item => item !== cleanDomain)
     } else if (action === 'pin_official') {
-      const key = normalizePrefsQuery(query)
-      if (key === '') return getSnapshot()
+      const key = normalizePinQuery(query)
+      if (key === '') throw emptyError('EMPTY_QUERY')
       state.pinnedOfficials[key] = cleanDomain
     } else {
       return getSnapshot()

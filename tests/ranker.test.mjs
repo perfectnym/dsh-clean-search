@@ -223,3 +223,57 @@ test('工具函数：SEO 堆砌计数 / bigram / 域名规范化 / 屏蔽匹配'
   assert.equal(hostMatchesDomain('sub.cpta.com.cn', 'cpta.com.cn'), true)
   assert.equal(hostMatchesDomain('cpta.com.cn.evil.com', 'cpta.com.cn'), false)
 })
+
+test('折叠区质量门禁：同域 warn 软广不进干净主卡折叠区，也不计入 totalResults', () => {
+  const rows = [
+    baseRow({ url: 'https://newsportal.com/a1', title: '折叠门禁 新闻一', snippet: '正常新闻内容一', score: 9 }),
+    baseRow({ url: 'https://newsportal.com/a2', title: '折叠门禁 新闻二', snippet: '正常新闻内容二', score: 8 }),
+    baseRow({ url: 'https://newsportal.com/a3', title: '折叠门禁 新闻三', snippet: '正常新闻内容三', score: 7 }),
+    baseRow({ url: 'https://newsportal.com/shangxun/ad123.html', title: '折叠门禁 商讯软广', snippet: '软广内容', score: 12 }),
+  ]
+  const out = rerankSearchResults(rows, '折叠门禁', { maxPerDomain: 2, limit: 10, sliders: { rel: 100, fresh: 100, off: 100 } })
+  assert.equal(out.results.length, 2)
+  assert.equal(out.results[1].foldedResults.length, 1)
+  assert.ok(out.results[1].foldedResults[0].url.includes('/a3'))
+  assert.equal(out.totalResults, 3)
+  assert.ok(!JSON.stringify(out).includes('shangxun'))
+})
+
+test('单主卡折叠上限 MAX_FOLDED_PER_ANCHOR = 5', () => {
+  const rows = Array.from({ length: 10 }, (_, i) => baseRow({
+    url: `https://farm.example.com/p${i}`,
+    title: `折叠上限 第${i + 1}条`,
+    snippet: `第${i + 1}条独特内容${'甲乙丙丁戊己庚辛壬癸'[i]}`,
+    score: 10 - i,
+  }))
+  const out = rerankSearchResults(rows, '折叠上限', { maxPerDomain: 2, limit: 10 })
+  assert.equal(out.results.length, 2)
+  assert.equal(out.results[1].foldedResults.length, 5)
+  assert.equal(out.totalResults, 7)
+})
+
+test('硬性风险项强制 tier=0：投放追踪 / 下载农场即使初始 tier=2 也不豁免', () => {
+  const rows = [
+    baseRow({ url: 'https://ads.example.com/landing?bd_vid=xx', title: '产品官网', snippet: '推广落地页', score: 12, tier: 2, official: true }),
+    baseRow({ url: 'https://www.onlinedown.net/soft/1.htm', title: 'Python 下载 官方', snippet: '下载', score: 12, tier: 2, official: false }),
+    baseRow({ url: 'https://good.example.org/a', title: 'Python 下载 正规页', snippet: '正常内容', score: 6 }),
+  ]
+  const dl = rerankSearchResults(rows, 'Python 下载', { sliders: { rel: 100, fresh: 100, off: 100 } })
+  const farm = dl.results.find(row => row.host === 'www.onlinedown.net')
+  assert.equal(farm.tier, 0)
+  assert.equal(dl.results[0].host, 'good.example.org')
+  const adOut = rerankSearchResults(rows, '产品测评', { sliders: { rel: 100, fresh: 100, off: 100 } })
+  const ad = adOut.results.find(row => row.url.includes('bd_vid'))
+  assert.equal(ad.tier, 0)
+  assert.equal(ad.badge.type, 'warn')
+})
+
+test('疑似官网收紧：拒绝非 www 子域与 2 字母英文短词；www 主站仍识别', () => {
+  const short = rerankSearchResults([baseRow({ url: 'https://ai.com/', title: 'AI', score: 9 })], 'ai', { sliders: { rel: 100, fresh: 100, off: 100 } })
+  assert.equal(short.results[0].tier, 0)
+  const sub = rerankSearchResults([baseRow({ url: 'https://promo.mybrand.com/', title: 'mybrand', score: 9 })], 'mybrand', { sliders: { rel: 100, fresh: 100, off: 100 } })
+  assert.equal(sub.results[0].tier, 0)
+  const www = rerankSearchResults([baseRow({ url: 'https://www.mybrand.com/', title: 'mybrand', score: 9 })], 'mybrand', { sliders: { rel: 100, fresh: 100, off: 100 } })
+  assert.equal(www.results[0].tier, 2)
+  assert.equal(www.results[0].badge.text, '疑似官网')
+})

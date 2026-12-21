@@ -48,6 +48,10 @@ window.__ModuleLoader__.load({
       imageTimeout: '图搜超时（图片较大或网络较慢），请换小一点的图或稍后重试',
       call: '拨打', officialSite: '官网',
       pinOfficial: '置顶官网', blockSite: '屏蔽此站', foldedMore: '展开同站其余 {n} 条', foldedLess: '收起同站其余结果',
+      unpinOfficial: '取消置顶', prefsManage: '偏好管理', prefsTitle: '个人搜索偏好管理', prefsClose: '收起',
+      pinnedListTitle: '已手动置顶的官网（{n}）', blockedListTitle: '已屏蔽的站点域名（{n}）',
+      noPinned: '暂无手动置顶记录', noBlocked: '暂无屏蔽域名', removePinHint: '移除该置顶', restoreSiteHint: '恢复该站点',
+      undo: '撤销', undoBlock: '已屏蔽站点 {domain}', undoPin: '已将 {domain} 置顶为当前词官网', undoUnpin: '已取消 {domain} 的官网置顶',
     }
     const ENDICT = {
       nav: 'Clean Search', title: 'Clean Search', subtitle: 'No ads · Official sites first · Live markets',
@@ -84,6 +88,10 @@ window.__ModuleLoader__.load({
       imageTimeout: 'Image search timed out (large image or slow network). Try a smaller image or retry later.',
       call: 'Call', officialSite: 'Website',
       pinOfficial: 'Pin official', blockSite: 'Block site', foldedMore: 'Show {n} more from this site', foldedLess: 'Collapse',
+      unpinOfficial: 'Unpin official', prefsManage: 'Preferences', prefsTitle: 'Search preferences', prefsClose: 'Collapse',
+      pinnedListTitle: 'Pinned official sites ({n})', blockedListTitle: 'Blocked domains ({n})',
+      noPinned: 'No pinned sites', noBlocked: 'No blocked domains', removePinHint: 'Remove pin', restoreSiteHint: 'Restore site',
+      undo: 'Undo', undoBlock: 'Blocked {domain}', undoPin: 'Pinned {domain} as the official site for this query', undoUnpin: 'Unpinned {domain}',
     }
 
     let t = key => ZHDICT[key] ?? key
@@ -296,6 +304,25 @@ window.__ModuleLoader__.load({
 .sr-item:hover .sr-quick,.sr-item:focus-within .sr-quick{opacity:1;}
 .sr-quick-btn{border:0;background:none;padding:0;font:inherit;font-size:12px;color:var(--dsw-alias-label-tertiary,#8b93a1);cursor:pointer;}
 .sr-quick-btn:hover{color:var(--dsw-alias-brand-primary,#3d7bfd);}
+.sr-undo-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 12px;margin:8px 0 12px;border-radius:8px;font-size:13px;background:var(--dsw-alias-bg-layer-2,#f6f8fa);border:1px solid var(--dsw-alias-border-l2,#e5e7eb);color:var(--dsw-alias-label-primary,#1f2328);}
+.sr-undo-actions{display:flex;align-items:center;gap:10px;flex:none;}
+.sr-undo-btn{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--dsw-alias-brand-primary,#3d7bfd);cursor:pointer;}
+.sr-undo-btn:hover{text-decoration:underline;}
+.sr-undo-close{border:0;background:none;padding:0;font:inherit;color:var(--dsw-alias-label-tertiary,#8b93a1);cursor:pointer;opacity:.7;}
+.sr-undo-close:hover{opacity:1;}
+.sr-prefs-panel{padding:12px 14px;margin:8px 0 12px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);background:var(--dsw-alias-bg-layer-1,#fff);font-size:13px;}
+.sr-prefs-hd{display:flex;justify-content:space-between;align-items:center;font-weight:600;margin-bottom:8px;}
+.sr-prefs-sec{margin-bottom:8px;}
+.sr-prefs-sec:last-child{margin-bottom:0;}
+.sr-prefs-sec-title{opacity:.75;margin-bottom:4px;}
+.sr-prefs-chips{display:flex;flex-wrap:wrap;gap:6px;}
+.sr-prefs-chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:4px;font-size:12px;border:0;}
+.sr-prefs-chip.pin{background:rgba(22,163,74,.12);}
+.sr-prefs-chip.block{background:rgba(220,38,38,.12);}
+.sr-prefs-chip button{border:0;background:none;padding:0;cursor:pointer;font-weight:700;font-size:13px;color:var(--dsw-alias-label-secondary,#5c6570);}
+.sr-prefs-chip button:hover{color:var(--dsw-alias-label-primary,#1f2328);}
+.sr-prefs-empty{opacity:.5;}
+.sr-tool-link.active{color:var(--dsw-alias-brand-primary,#3d7bfd);font-weight:600;}
 .sr-tag{flex:none;font-size:11px;color:var(--dsw-alias-state-warn-primary,#b45309);}
 .sr-title{display:block;font-size:18px;line-height:27px;font-weight:600;letter-spacing:.1px;color:#1a0dab;color:color-mix(in srgb,var(--dsw-alias-brand-primary,#1a0dab) 80%,#1a0dab);text-decoration:none;margin:0 0 7px;overflow-wrap:anywhere;}
 .sr-title:hover{text-decoration:underline;}
@@ -862,7 +889,38 @@ window.__ModuleLoader__.load({
           : null)
     }
 
-    function ResultsView({ data, query, onBack, onSearch, onImage, onRefresh, onRead, onOpenSort, focusTick, onFeedback }) {
+    function PrefsPanel({ data, t, onClose, onFeedback }) {
+      const pinnedEntries = Object.entries(data?.pinnedOfficials ?? {})
+      const blockedList = Array.isArray(data?.blockedDomains) ? data.blockedDomains : []
+      return h('div', { className: 'sr-prefs-panel' },
+        h('div', { className: 'sr-prefs-hd' },
+          h('span', null, t('prefsTitle')),
+          h('button', { type: 'button', className: 'sr-undo-close', onClick: onClose }, t('prefsClose'))),
+        h('div', { className: 'sr-prefs-sec' },
+          h('div', { className: 'sr-prefs-sec-title' }, t('pinnedListTitle').replace('{n}', String(pinnedEntries.length))),
+          pinnedEntries.length === 0
+            ? h('div', { className: 'sr-prefs-empty' }, t('noPinned'))
+            : h('div', { className: 'sr-prefs-chips' }, pinnedEntries.map(([qKey, dom]) =>
+                h('span', { key: 'p' + qKey, className: 'sr-prefs-chip pin' },
+                  qKey + ' → ' + dom,
+                  h('button', {
+                    type: 'button', title: t('removePinHint'), 'aria-label': t('removePinHint') + ' ' + qKey,
+                    onClick: () => onFeedback({ action: 'unpin_official', query: qKey, domain: dom }, { isUndo: true }),
+                  }, '×'))))),
+        h('div', { className: 'sr-prefs-sec' },
+          h('div', { className: 'sr-prefs-sec-title' }, t('blockedListTitle').replace('{n}', String(blockedList.length))),
+          blockedList.length === 0
+            ? h('div', { className: 'sr-prefs-empty' }, t('noBlocked'))
+            : h('div', { className: 'sr-prefs-chips' }, blockedList.map(dom =>
+                h('span', { key: 'b' + dom, className: 'sr-prefs-chip block' },
+                  dom,
+                  h('button', {
+                    type: 'button', title: t('restoreSiteHint'), 'aria-label': t('restoreSiteHint') + ' ' + dom,
+                    onClick: () => onFeedback({ action: 'unblock_domain', domain: dom }, { isUndo: true }),
+                  }, '×'))))))
+    }
+
+    function ResultsView({ data, query, onBack, onSearch, onImage, onRefresh, onRead, onOpenSort, focusTick, onFeedback, undoBanner, prefsOpen, prefsData, onTogglePrefs, onUndo, onDismissUndo }) {
       const [value, setValue] = useState(query ?? '')
       const results = data?.results ?? []
       const totalCount = Number.isFinite(Number(data?.totalResults)) ? Number(data.totalResults) : results.length
@@ -903,9 +961,11 @@ window.__ModuleLoader__.load({
             onFeedback
               ? h('span', { className: 'sr-quick' },
                   h('button', {
-                    type: 'button', className: 'sr-quick-btn', title: t('pinOfficial'),
-                    onClick: () => onFeedback({ action: 'pin_official', query, domain: item.domain || item.host }),
-                  }, t('pinOfficial')),
+                    type: 'button', className: 'sr-quick-btn', title: item.userPinned ? t('unpinOfficial') : t('pinOfficial'),
+                    onClick: () => onFeedback(item.userPinned
+                      ? { action: 'unpin_official', query, domain: item.domain || item.host }
+                      : { action: 'pin_official', query, domain: item.domain || item.host }),
+                  }, item.userPinned ? t('unpinOfficial') : t('pinOfficial')),
                   h('button', {
                     type: 'button', className: 'sr-quick-btn', title: t('blockSite'),
                     onClick: () => onFeedback({ action: 'block_domain', query, domain: item.domain || item.host }),
@@ -936,9 +996,20 @@ window.__ModuleLoader__.load({
             data?.cached
               ? h('button', { className: 'sr-tool-link', onClick: onRefresh }, t('refresh'))
               : null,
+            h('button', { className: 'sr-tool-link' + (prefsOpen ? ' active' : ''), onClick: onTogglePrefs }, t('prefsManage')),
             h('button', { className: 'sr-tool-link', onClick: onOpenSort }, t('sortPrefs')))),
         (data?.notices ?? []).map((notice, index) =>
           h('div', { key: 'n' + index, className: 'csearch-notice' }, notice.message)),
+        undoBanner
+          ? h('div', { className: 'sr-undo-bar' },
+              h('span', null, undoBanner.message),
+              h('div', { className: 'sr-undo-actions' },
+                undoBanner.undoPayload
+                  ? h('button', { type: 'button', className: 'sr-undo-btn', onClick: onUndo }, t('undo'))
+                  : null,
+                h('button', { type: 'button', className: 'sr-undo-close', onClick: onDismissUndo, 'aria-label': t('close') }, '×')))
+          : null,
+        prefsOpen ? h(PrefsPanel, { data: prefsData, t, onClose: onTogglePrefs, onFeedback }) : null,
         h(SpecialCard, { data }),
         hasChart && !chartAfter ? h(ChartCard, { data }) : null,
         data?.exam?.official?.length
@@ -1145,6 +1216,14 @@ window.__ModuleLoader__.load({
       const [imageBusy, setImageBusy] = useState(false)
       const [imageError, setImageError] = useState('')
       const imageRef = useRef(null)
+      const [undoBanner, setUndoBanner] = useState(null)
+      const [prefsOpen, setPrefsOpen] = useState(false)
+      const [prefsData, setPrefsData] = useState({ pinnedOfficials: {}, blockedDomains: [] })
+      const undoTimerRef = useRef(null)
+
+      useEffect(() => () => {
+        if (undoTimerRef.current !== null) { clearTimeout(undoTimerRef.current); undoTimerRef.current = null }
+      }, [])
 
       useEffect(() => {
         let alive = true
@@ -1203,17 +1282,78 @@ window.__ModuleLoader__.load({
         }
       }, [sliders])
 
-      const sendFeedback = useCallback(async (payload) => {
+      const clearUndoTimer = useCallback(() => {
+        if (undoTimerRef.current !== null) { clearTimeout(undoTimerRef.current); undoTimerRef.current = null }
+      }, [])
+
+      const refreshPrefsSnapshot = useCallback(async () => {
         try {
-          await getJson('/dsh-clean-search/api/feedback', {
+          const snap = await getJson('/dsh-clean-search/api/prefs')
+          if (snap) {
+            setPrefsData({
+              pinnedOfficials: snap.pinnedOfficials || {},
+              blockedDomains: Array.isArray(snap.blockedDomains) ? snap.blockedDomains : [],
+            })
+          }
+        } catch { /* 快照失败不影响搜索 */ }
+      }, [])
+
+      const handleUserFeedback = useCallback(async (payload, options = {}) => {
+        try {
+          const nextSnap = await getJson('/dsh-clean-search/api/feedback', {
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ action: payload.action, query: payload.query, domain: payload.domain }),
           })
-          await runSearch(payload.query || query)
+          if (nextSnap && nextSnap.pinnedOfficials) {
+            setPrefsData({ pinnedOfficials: nextSnap.pinnedOfficials || {}, blockedDomains: nextSnap.blockedDomains || [] })
+          } else {
+            void refreshPrefsSnapshot()
+          }
+          clearUndoTimer()
+          if (options.isUndo === true) {
+            setUndoBanner(null)
+          } else {
+            let banner = null
+            if (payload.action === 'block_domain') {
+              banner = {
+                message: t('undoBlock').replace('{domain}', payload.domain),
+                undoPayload: { action: 'unblock_domain', query: payload.query, domain: payload.domain },
+              }
+            } else if (payload.action === 'pin_official') {
+              banner = {
+                message: t('undoPin').replace('{domain}', payload.domain),
+                undoPayload: { action: 'unpin_official', query: payload.query, domain: payload.domain },
+              }
+            } else if (payload.action === 'unpin_official') {
+              banner = {
+                message: t('undoUnpin').replace('{domain}', payload.domain || t('officialSite')),
+                undoPayload: payload.domain ? { action: 'pin_official', query: payload.query, domain: payload.domain } : null,
+              }
+            }
+            setUndoBanner(banner)
+            if (banner !== null) {
+              undoTimerRef.current = setTimeout(() => { undoTimerRef.current = null; setUndoBanner(null) }, 5500)
+            }
+          }
+          await runSearch(query)
         } catch (error) {
           setResultsError(error instanceof Error ? error.message : String(error))
         }
-      }, [runSearch, query])
+      }, [runSearch, query, clearUndoTimer, refreshPrefsSnapshot])
+
+      const handleUndo = useCallback(() => {
+        if (undoBanner === null || undoBanner === undefined) return
+        const undoPayload = undoBanner.undoPayload
+        if (undoPayload === null || undoPayload === undefined) { setUndoBanner(null); return }
+        void handleUserFeedback(undoPayload, { isUndo: true })
+      }, [undoBanner, handleUserFeedback])
+
+      const dismissUndo = useCallback(() => { clearUndoTimer(); setUndoBanner(null) }, [clearUndoTimer])
+
+      const togglePrefs = useCallback(() => {
+        if (!prefsOpen) void refreshPrefsSnapshot()
+        setPrefsOpen(open => !open)
+      }, [prefsOpen, refreshPrefsSnapshot])
 
       const applySliders = useCallback(next => {
         setSliders(next)
@@ -1321,7 +1461,13 @@ window.__ModuleLoader__.load({
                       onRefresh: () => runSearch(query, { fresh: true }),
                       onRead: url => setReaderUrl(url),
                       onOpenSort: () => setSortOpen(true),
-                      onFeedback: sendFeedback,
+                      onFeedback: handleUserFeedback,
+                      undoBanner,
+                      prefsOpen,
+                      prefsData,
+                      onTogglePrefs: togglePrefs,
+                      onUndo: handleUndo,
+                      onDismissUndo: dismissUndo,
                       focusTick,
                     }))
             : null,

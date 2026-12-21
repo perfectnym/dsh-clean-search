@@ -55,6 +55,36 @@ const TECH_TRUSTED_DOMAINS = new Set([
 /** 消费评测类"排行/导购"营销站。 */
 const REVIEW_FARM_PATTERN = /(排行榜123|十大品牌|买购网|maigoo|phb123|chinapp\.com)/i
 
+/** 0.3.5：可调分值常量（0–20 分制标定），实测可只改这里。 */
+export const RANK_TUNING = Object.freeze({
+  parasitePenalty: 14,
+  downloadFarmPenalty: 14,
+  fakeDownloadPenalty: 8,
+  reviewRankFarmPenalty: 11,
+  adTrackingPenalty: 9,
+  seoTagFarmPenalty: 6,
+  contentFarmPerHit: 4,
+})
+
+/** 同域折叠质量门禁：单卡最多折叠条数 & 最低可折叠分。 */
+export const MAX_FOLDED_PER_ANCHOR = 5
+export const MIN_FOLDABLE_SCORE = 0.5
+
+/**
+ * 折叠区质量门禁：干净主卡不接收 warn/sponsored 的同域软广；低分尾页不折入；单卡最多 5 条。
+ * @param {object} anchor 主结果（已含 foldedResults 数组）
+ * @param {object} sub 待折叠候选
+ */
+export function canFoldCandidate(anchor, sub) {
+  if (anchor === null || anchor === undefined || sub === null || sub === undefined) return false
+  if ((anchor.foldedResults?.length ?? 0) >= MAX_FOLDED_PER_ANCHOR) return false
+  const anchorIsClean = !anchor.sponsored && (!anchor.badge || anchor.badge.type !== 'warn')
+  const subIsWarn = Boolean(sub.sponsored) || (sub.badge && sub.badge.type === 'warn')
+  if (anchorIsClean && subIsWarn) return false
+  if (typeof sub.score === 'number' && sub.score < MIN_FOLDABLE_SCORE) return false
+  return true
+}
+
 /** 内容农场 / 营销软文 / 洗稿常见句式。 */
 const CONTENT_FARM_PATTERNS = [
   /在当今(数字化|信息化|快速发展)的时代/,
@@ -253,6 +283,9 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
   const limitN = Math.min(Math.max(Math.round(Number(limit) || 10), 1), 50)
   const cleanQueryCore = String(query).toLowerCase()
     .replace(/(官网|官方|网站|首页|登录|入口|下载|最新版|客户端|\s+)/g, '')
+  // 纯 ASCII 短词（go/ai/ui/oa）易与无关短域名碰撞：要求 ≥3 位；含中文时 ≥2 即可
+  const hasCjk = /[\u4e00-\u9fff]/.test(cleanQueryCore)
+  const minCoreLen = hasCjk ? 2 : 3
   const isAuthority = typeof hooks.isAuthorityHost === 'function' ? hooks.isAuthorityHost : () => false
   const adHostKind = typeof hooks.adHostKind === 'function' ? hooks.adHostKind : () => undefined
 
@@ -270,11 +303,12 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
     const officialMatch = officialDomains.length > 0 && officialDomains.some(domain => hostMatchesDomain(host, domain))
     const isExam = row.tier === 3
 
-    // 未知官网自动嗅探（仅"寻址"意图 + 首页 + 无投放尾巴 + 非寄生路径）
+    // 未知官网自动嗅探（仅"寻址"意图 + 裸域/www 主站 + 首页 + 无投放尾巴 + 非寄生路径 + 长词）
     let autoOfficial = false
     if (!officialMatch && !govOrEdu && intent === 'navigational'
-      && cleanQueryCore.length >= 2 && !/^(www|com|cn|net|org|gov|edu)$/.test(cleanQueryCore)
-      && (u.sld === cleanQueryCore || (cleanQueryCore.length >= 4 && u.sld.includes(cleanQueryCore)))
+      && cleanQueryCore.length >= minCoreLen && !/^(www|com|cn|net|org|gov|edu)$/.test(cleanQueryCore)
+      && u.bareHost === u.rootDomain
+      && (u.sld === cleanQueryCore || (cleanQueryCore.length >= 5 && u.sld.startsWith(cleanQueryCore)))
       && u.isHomeLike && !u.hasAdTracking && !u.isParasitePath) {
       autoOfficial = true
     }
@@ -283,15 +317,18 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
     let add = 0
     let warnBadge = null
     let intentBadge = null
+    const isDownloadFarm = intent === 'download'
+      && (DOWNLOAD_FARM_DOMAINS.has(u.rootDomain) || adHostKind(host) === 'download')
+    const isReviewFarm = intent === 'review' && REVIEW_FARM_PATTERN.test(`${u.rootDomain} ${row.title ?? ''}`)
 
     // ---- 全场景通用：反软广 / 反寄生 / 反内容农场 / 反追踪 ----
     if (u.isParasitePath && !knownOfficial) {
-      add -= 14
+      add -= RANK_TUNING.parasitePenalty
       warnBadge = { type: 'warn', text: '媒体商讯/软广' }
     }
-    if (u.isSeoTagFarm && !knownOfficial) add -= 6
+    if (u.isSeoTagFarm && !knownOfficial) add -= RANK_TUNING.seoTagFarmPenalty
     if (u.hasAdTracking && !knownOfficial) {
-      add -= 8
+      add -= RANK_TUNING.adTrackingPenalty
       if (warnBadge === null) warnBadge = { type: 'warn', text: '推广落地页' }
     }
     const sepCount = countTitleSeoStuffing(row.title)
@@ -299,18 +336,18 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
     let farmHits = 0
     for (const pattern of CONTENT_FARM_PATTERNS) if (pattern.test(fullText)) farmHits += 1
     if (farmHits > 0 && !knownOfficial && !govOrEdu) {
-      add -= 4 * farmHits
+      add -= RANK_TUNING.contentFarmPerHit * farmHits
       if (farmHits >= 2 && warnBadge === null) warnBadge = { type: 'warn', text: '疑似营销软文' }
     }
 
     // ---- 按意图的专项奖惩 ----
     if (intent === 'download') {
-      if (DOWNLOAD_FARM_DOMAINS.has(u.rootDomain) || adHostKind(host) === 'download') {
-        add -= 12
+      if (isDownloadFarm) {
+        add -= RANK_TUNING.downloadFarmPenalty
         warnBadge = { type: 'warn', text: '第三方下载站' }
       } else if (/(官方下载|绿色版|最新版|免费下载)/.test(row.title ?? '')
         && !knownOfficial && u.rootDomain !== 'github.com' && !u.isHomeLike) {
-        add -= 8
+        add -= RANK_TUNING.fakeDownloadPenalty
         if (warnBadge === null) warnBadge = { type: 'warn', text: '非官方下载页' }
       }
       if (u.rootDomain === 'github.com' && /\/releases\b/i.test(u.pathname)) {
@@ -324,8 +361,8 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
       }
       if (/\/(developer\/article|developer\/ask|aliyun\.com\/article|cloud\.tencent\.com\/developer\/information)\b/i.test(row.url)) add -= 4
     } else if (intent === 'review') {
-      if (REVIEW_FARM_PATTERN.test(`${u.rootDomain} ${row.title ?? ''}`)) {
-        add -= 10
+      if (isReviewFarm) {
+        add -= RANK_TUNING.reviewRankFarmPenalty
         warnBadge = { type: 'warn', text: '排榜营销站' }
       }
     }
@@ -341,7 +378,8 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
     let tier = row.tier === 3 ? 3 : (row.official === true || row.tier === 2 ? 2 : 0)
     if (isExam) tier = 3
     else if (autoOfficial || officialMatch) tier = Math.max(tier, 2)
-    if (u.isParasitePath && !knownOfficial) tier = 0
+    // 硬性风险项（寄生商讯 / 投放追踪 / 下载农场 / 排榜营销）不得靠高 tier 豁免
+    if (!knownOfficial && (u.isParasitePath || u.hasAdTracking || isDownloadFarm || isReviewFarm)) tier = 0
 
     let badge = warnBadge
     if (badge === null) {
@@ -408,6 +446,7 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
       if (primary[i]._u.rootDomain === key) { anchor = primary[i]; break }
     }
     if (anchor === null) continue
+    if (!canFoldCandidate(anchor, row)) continue
     anchor.foldedResults.push({
       title: row.title,
       url: row.url,
