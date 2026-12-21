@@ -1,6 +1,6 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -441,6 +441,16 @@ test('置顶撤销 ②：A 换成 B，撤销 B 的这次操作恢复 A（服务�
   assert.equal(staleA.undo.applied, false)
   assert.equal(staleA.undo.reason, 'superseded')
   assert.equal(staleA.pinnedOfficials['撤销二'], 'a2.example.com')
+  // 前端撤销条必须把服务端 token 作为 undo_pin_official 发出（防回归到 unpin_official）
+  const clientSource = await readFile(new URL('../client/client.js', import.meta.url), 'utf8')
+  const pinBannerBlock = clientSource.slice(
+    clientSource.indexOf("payload.action === 'pin_official'"),
+    clientSource.indexOf("payload.action === 'unpin_official'"),
+  )
+  assert.ok(pinBannerBlock.includes("action: 'undo_pin_official'"), 'pin 的撤销条应使用 undo_pin_official')
+  assert.ok(pinBannerBlock.includes('token: pinInfo.token'), 'pin 的撤销条应携带服务端签发的 token')
+  assert.ok(!pinBannerBlock.includes("action: 'unpin_official'"), 'pin 的撤销条不应再复用 unpin_official')
+  assert.ok(clientSource.includes('token: payload.token'), 'feedback 请求体应带上 token')
 })
 
 test('置顶撤销 ③：A → B → C 后撤销 B 的旧操作，C 保持不变（服务端 + 界面）', async () => {
