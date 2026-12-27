@@ -1,9 +1,9 @@
 {
-  "name": "dsh-clean-search",
-  "version": "0.3.6",
+  "name": "@perfectnym/dsh-clean-search",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "清爽搜索：DSH 无广告搜索首页（官网优先、公司官网置顶 + 行情、特殊号码、天气、以图搜图）。",
+  "description": "清爽搜索：DSH 网页与图片搜索（官网优先、行情、天气、文搜图、局部搜图、AI 识图）。",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -28,7 +28,9 @@
   },
   "files": [
     "index.js",
+    "image-search.js",
     "ranker.js",
+    "query-signals.js",
     "prefs.js",
     "client",
     "cordis.patch.yml",

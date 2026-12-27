@@ -2,8 +2,27 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   dissectUrl, classifyQueryIntent, countTitleSeoStuffing, toBigrams, jaccardSimilarity,
-  rerankSearchResults, normalizeBlockedDomain, isBlockedHost, hostMatchesDomain,
+  rerankSearchResults, normalizeBlockedDomain, isBlockedHost, hostMatchesDomain, queryCoverage,
 } from '../ranker.js'
+
+test('查询覆盖率：中文允许部分匹配，英文、编程语言和版本号保留边界', () => {
+  const partial = queryCoverage('上海公积金异地提取流程')('上海住房公积金：异地提取办理流程')
+  assert.ok(partial > 0.5 && partial < 1)
+  assert.equal(queryCoverage('API')('rapid'), 0)
+  assert.equal(queryCoverage('Ｃ＋＋ 3.12')('C++ 3.12'), 1)
+  assert.equal(queryCoverage('C++ 3.12')('C 3.120'), 0)
+  assert.equal(classifyQueryIntent('程序报错'), 'tech')
+})
+
+test('官网判断：已知品牌不接受同名异后缀，未知品牌不接受前缀相似站点', () => {
+  for (const [host, officialHosts] of [['apple.example', ['apple.com']], ['applepromo.com', []]]) {
+    const row = baseRow({ url: `https://${host}/`, title: 'Apple' })
+    const [result] = rerankSearchResults([row], 'apple 官网', { officialHosts }).results
+    assert.equal(result.tier, 0)
+    assert.equal(result.official, false)
+    assert.notEqual(result.badge?.type, 'official')
+  }
+})
 
 function baseRow(over = {}) {
   const url = over.url ?? 'https://example.com/a'

@@ -6,7 +6,7 @@
  *  - 搜索：DeepSeek Search API（`/v1/tools/search`，保留 authority / rerank_score 做官网优先排序），
  *    不可用时降级到 DSH 的 `ctx.web` 服务
  *  - 行情：腾讯 / 新浪公开行情接口（报价、日 K、分时）
- *  - 图搜图：DeepSeek 联网工具（`deepseek_web_search` 的 image_search）为主，多引擎搜索链接兜底
+ *  - 图片：原生 Search API 文搜图、相似图、局部检索；独立按需调用 AI 识图
  *
  * 搜索与图搜的凭据都取自 DSH 的 credentials 服务（`ctx.credentials.resolve`），不落盘、不进配置。
  */
@@ -15,8 +15,10 @@ import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { lookup } from 'node:dns/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { rerankSearchResults, isBlockedHost, normalizeBlockedDomain } from './ranker.js'
+import { rerankSearchResults, isBlockedHost, normalizeBlockedDomain, classifyQueryIntent } from './ranker.js'
+import { expandQuery, timeProfile } from './query-signals.js'
 import { createPrefsStore, normalizePinQuery } from './prefs.js'
+import { publicUrl, searchImages } from './image-search.js'
 
 export const name = 'clean-search'
 
@@ -24,7 +26,7 @@ export const name = 'clean-search'
 export const inject = ['webServer']
 
 const API = '/dsh-clean-search/api'
-const VERSION = '0.3.6'
+const VERSION = '0.4.0'
 const DEFAULTS = Object.freeze({
   city: '上海',
   count: 10,
@@ -384,22 +386,25 @@ const OFFICIAL_ALIASES = [
   { words: ['印亚', '印度亚马逊'], host: 'amazon.in', name: '亚马逊印度官网' },
 ]
 
-/** 识别地区别称（精确 / 前缀 / 后缀匹配，避免「今日亚洲」这类误伤）。 */
+// 只给明确的寻址请求补官网，不能因为问题中提及品牌就劫持检索。
+const lookupKey = text => String(text).normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+function navigationKey(query) {
+  return lookupKey(query).replace(/(?:官方网站|官方主页|官方商城|官网|官方|网站|首页|登录|入口|主页)+$/, '')
+}
+
+/** 识别地区别称，避免「今日亚洲」这类误伤。 */
 function resolveOfficialAlias(query) {
-  const text = String(query ?? '').trim()
+  const text = navigationKey(query)
   if (text.length === 0) return undefined
   for (const entry of OFFICIAL_ALIASES) {
     for (const word of entry.words) {
-      if (text === word || text.startsWith(word) || text.endsWith(word)) {
+      if (text === lookupKey(word)) {
         return { host: entry.host, name: entry.name, word }
       }
     }
   }
   return undefined
 }
-
-/** 所有品牌官网域名（供排序匹配）。 */
-const BRAND_HOSTS = [...new Set(Object.values(BRAND_PROFILES).flatMap(profile => profile.hosts))]
 
 /** 用户通过 config.officialOverrides 追加/覆盖的官网映射（运行时生效）。 */
 let runtimeBrandOverrides = {}
@@ -421,23 +426,15 @@ function applyOfficialOverrides(input) {
   }
 }
 
-/** 从查询里识别品牌/公司简称（用户覆盖优先，最长匹配；短英文词按词边界）。 */
+/** 精确品牌名或品牌名加导航后缀，用户配置优先。 */
 function resolveBrand(query) {
-  const text = String(query ?? '').toLowerCase()
-  const matchList = (table) => {
-    const entries = Object.entries(table).sort((a, b) => b[0].length - a[0].length)
-    for (const [word, profile] of entries) {
-      const key = word.toLowerCase()
-      if (/^[a-z]{1,4}$/.test(key)) {
-        const boundary = new RegExp('(^|[^a-z])' + key + '([^a-z]|$)')
-        if (boundary.test(text)) return { word, ...profile }
-        continue
-      }
-      if (text.includes(key)) return { word, ...profile }
+  const raw = lookupKey(query), core = navigationKey(query)
+  for (const table of [runtimeBrandOverrides, BRAND_PROFILES]) {
+    for (const [word, profile] of Object.entries(table)) {
+      const key = lookupKey(word)
+      if (key === raw || key === core) return { word, ...profile }
     }
-    return undefined
   }
-  return matchList(runtimeBrandOverrides) ?? matchList(BRAND_PROFILES)
 }
 
 /** 常用特殊号码：紧急 / 政务 / 银行 / 运营商 / 快递。 */
@@ -649,14 +646,14 @@ async function deepseekKey(ctx) {
 }
 
 /** 直接调 DeepSeek Search API，保留 authority / rerank_score / site_name。 */
-async function deepseekSearch(ctx, query, count, ms = 20000) {
+async function deepseekSearch(ctx, query, count, originalQuery, ms = 20000) {
   const key = await deepseekKey(ctx)
   if (key === undefined) throw new Error('NO_DEEPSEEK_KEY')
   const url = 'https://api.deepseek.com/v1/tools/search'
   const response = await fetch(url, {
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ query, count, need_content: false }),
+    body: JSON.stringify({ type: 'text', query, count, ori_question: originalQuery, need_content: false }),
     signal: timeout(ms),
   })
   if (!response.ok) throw new Error(`DeepSeek Search API HTTP ${response.status}`)
@@ -665,15 +662,50 @@ async function deepseekSearch(ctx, query, count, ms = 20000) {
   return data.results
 }
 
-/** 0.3.5：原始候选缓存键归一化（NFKC / 小写 / 去空白）——大小写、全角、连续空格不再穿透缓存。 */
-function buildRawSearchCacheKey(rawQuery, fetchCount) {
-  const normQ = String(rawQuery ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '')
-  return 'search:' + normQ + '|' + fetchCount
+/** 高级检索不追加“官网”等提示词，避免改变精确短语或站点限定的语义。 */
+function webFilters(params, query) {
+  const terms = []
+  const site = (name, prefix) => {
+    const value = params.get(name)?.trim().toLowerCase().replace(/\.$/, '')
+    if (!value) return ''
+    if (!/^[a-z0-9.-]+$/.test(value) || !normalizeBlockedDomain(value)) throw httpError(400, 'BAD_SITE')
+    terms.push(prefix + value)
+    return value
+  }
+  const include = site('site', 'site:')
+  const exclude = site('excludeSite', '-site:')
+  const lang = params.get('lang')
+  if (lang) {
+    if (!/^[a-z]{2}(,[a-z]{2})*$/.test(lang)) throw httpError(400, 'BAD_LANGUAGE')
+    terms.push('lang:' + lang)
+  }
+  const after = params.get('after'), before = params.get('before')
+  for (const [name, value] of [['after', after], ['before', before]]) {
+    if (!value) continue
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value))
+        || new Date(value).toISOString().slice(0, 10) !== value) throw httpError(400, 'BAD_DATE')
+    terms.push(name + ':' + value)
+  }
+  if (after && before && after >= before) throw httpError(400, 'BAD_DATE')
+  const exact = params.get('exact') === '1'
+  const phrase = exact ? query.replace(/"/g, '').trim() : query
+  if (!phrase) throw httpError(400, 'EMPTY_QUERY')
+  return {
+    active: exact || terms.length > 0 || /(?:^|\s)(?:-\S|(?:site|lang|after|before):|OR\s)|["“”]/i.test(query),
+    bounded: Boolean(before || after || /(?:^|\s)(?:before|after):/i.test(query)),
+    query: [exact ? `"${phrase}"` : phrase, ...terms].join(' '), include, exclude,
+  }
+}
+
+function buildRawSearchCacheKey(query, count, options) {
+  // 精确短语与搜索操作符中的空格有意义；缓存同时区分改写前的问题。
+  const norm = value => options.filtered ? value : value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
+  return 'search:v2:' + JSON.stringify([norm(query), norm(options.originalQuery), count, options.filtered])
 }
 
 /** 搜索：Search API 优先（带 6h 缓存），失败时降级 DSH 的 ctx.web 服务并返回 notice。 */
 async function searchSources(ctx, query, count, config, options = {}) {
-  const key = buildRawSearchCacheKey(query, count)
+  const key = buildRawSearchCacheKey(query, count, options)
   if (options.fresh !== true) {
     const hit = searchCache.get(key)
     if (hit !== undefined && Date.now() - Number(hit.at ?? 0) < cacheTtlMs(config)) {
@@ -681,13 +713,14 @@ async function searchSources(ctx, query, count, config, options = {}) {
     }
   }
   try {
-    const results = await deepseekSearch(ctx, query, count)
+    const results = await deepseekSearch(ctx, query, count, options.originalQuery)
     const mapped = results.map(item => ({
       title: typeof item.title === 'string' ? item.title : '',
       url: safeUrl(item.url),
       snippet: typeof item.snippet === 'string' ? item.snippet : '',
       summary: typeof item.summary === 'string' ? item.summary : '',
       siteName: typeof item.site_name === 'string' ? item.site_name : '',
+      siteIcon: /^https:\/\//i.test(item.site_icon) ? publicUrl(item.site_icon) : '',
       date: typeof item.date === 'string' ? item.date : '',
       authority: Number.isFinite(item.authority) ? item.authority : -1,
       rerank: Number.isFinite(item.rerank_score) ? item.rerank_score : 0,
@@ -700,7 +733,7 @@ async function searchSources(ctx, query, count, config, options = {}) {
       searchCache.delete(oldest)
     }
     persistSearchCache()
-    return { results: mapped, engine: 'deepseek-search-api', notices: [], cached: false, cachedAt: null }
+    return { results: mapped, engine: 'deepseek-search-api', notices: [], cached: false, cachedAt: null, billable: results.length > 0 }
   } catch (apiError) {
     const web = ctx.get('web')
     if (web === undefined || typeof web.search !== 'function') {
@@ -746,7 +779,7 @@ function normalizeWeights(input) {
 }
 
 /** 三滑杆（相关性 / 时效 / 官网优先，0–100）→ 内部权重。 */
-function weightsFromSliders({ rel, fresh, off }) {
+function weightsFromSliders({ rel, fresh, off, time }) {
   const relW = Number.isFinite(rel) ? Math.min(Math.max(rel, 0), 100) / 100 : 1
   const freshW = Number.isFinite(fresh) ? Math.min(Math.max(fresh, 0), 100) / 100 : 1
   const offW = Number.isFinite(off) ? Math.min(Math.max(off, 0), 100) / 100 : 1
@@ -756,7 +789,7 @@ function weightsFromSliders({ rel, fresh, off }) {
       snippet: DEFAULT_WEIGHTS.snippet * relW,
       rank: DEFAULT_WEIGHTS.rank * relW,
       quality: DEFAULT_WEIGHTS.quality,
-      freshness: DEFAULT_WEIGHTS.freshness * freshW,
+      freshness: (time?.weight ?? DEFAULT_WEIGHTS.freshness) * freshW,
     }),
     officialBoost: 5 * offW,
   }
@@ -787,30 +820,6 @@ function describeFetchError(error) {
   return text
 }
 
-/** 去掉跟踪参数、末尾斜杠与 fragment，用于跨源去重。 */
-const TRACKING_PARAMS = new Set([
-  'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
-  'spm', 'fbclid', 'gclid', 'from', 'ref', 'source', 'scene', 'share', 'share_token', 'vd_source',
-])
-function normalizeUrl(value) {
-  try {
-    const url = new URL(String(value))
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
-    url.hash = ''
-    for (const key of [...url.searchParams.keys()]) {
-      if (TRACKING_PARAMS.has(key) || key.startsWith('utm_')) url.searchParams.delete(key)
-    }
-    const path = url.pathname.replace(/\/+$/, '') || '/'
-    const params = [...url.searchParams.entries()].sort(([a], [b]) => a.localeCompare(b))
-    const search = params.length === 0
-      ? ''
-      : '?' + params.map(([key, value]) => encodeURIComponent(key) + '=' + encodeURIComponent(value)).join('&')
-    return `${url.protocol}//${url.host.toLowerCase()}${path}${search}`
-  } catch {
-    return ''
-  }
-}
-
 /** 搜索用量落盘与统计（JSONL，仅本地）。 */
 function usageDir() {
   const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
@@ -831,7 +840,7 @@ async function appendUsage(record) {
   } catch { /* 记账失败不影响搜索 */ }
 }
 async function usageStats() {
-  const empty = () => ({ count: 0, ok: 0, failed: 0, cost: 0 })
+  const empty = () => ({ count: 0, imageCount: 0, recognitionCount: 0, ok: 0, failed: 0, cost: 0 })
   const stats = { today: empty(), month: empty(), recent: [], unitCost: 0.005 }
   try {
     const text = await readFile(join(usageDir(), 'search-usage.jsonl'), 'utf8')
@@ -845,6 +854,8 @@ async function usageStats() {
       const ok = record.ok === true
       const billable = record.billable !== false
       const add = bucket => {
+        if (record.kind === 'recognize') { bucket.recognitionCount += 1; return }
+        if (record.kind === 'image') bucket.imageCount += 1
         bucket.count += 1
         if (ok) { bucket.ok += 1; if (billable) bucket.cost += stats.unitCost } else bucket.failed += 1
       }
@@ -1036,62 +1047,54 @@ function rank(results, query, exam, options = {}) {
   const extraOfficialHosts = options.extraOfficialHosts ?? []
   const pinnedOfficialDomain = options.pinnedOfficialDomain ?? ''
   const blockedDomains = options.blockedDomains ?? []
-  const tokens = String(query).toLowerCase().split(/[\s,，。.!！?？:：/|-]+/).filter(t => t.length >= 2)
+  const { coverage, direct } = options.expansion
   const examHosts = (exam?.official ?? []).map(row => row.host)
   const intentOfficial = INTENT_OFFICIAL.test(query)
-  const brandHosts = [...new Set([...(resolveBrand(query)?.hosts ?? []), ...extraOfficialHosts])]
+  const brandHosts = [...new Set(extraOfficialHosts)]
   const { weights, officialBoost } = weightsFromSliders(weightOptions)
-  const seen = new Set()
   const rows = []
   for (const item of results) {
     if (typeof item.title !== 'string' || item.title.trim() === '') continue
     const url = safeUrl(item.url)
     if (url === '') continue
-    const canonical = normalizeUrl(url)
-    if (canonical === '' || seen.has(canonical)) continue
-    seen.add(canonical)
-    const host = hostOf(url)
+    const host = hostOf(url).replace(/\.$/, '')
     if (host === '') continue
-    const bare = host.replace(/^www\./, '')
-    const labels = bare.split('.')
-    const titleText = String(item.title).toLowerCase()
-    const snippetText = String(item.snippet ?? '').toLowerCase()
-    const titleHits = tokens.filter(token => titleText.includes(token)).length
-    const snippetHits = tokens.filter(token => snippetText.includes(token)).length
-    const titleScore = tokens.length === 0 ? 0.5 : Math.min(titleHits / tokens.length, 1)
-    const snippetScore = tokens.length === 0 ? 0.5 : Math.min(snippetHits / tokens.length, 1)
-    const rankScore = Math.min(Math.max((item.rerank ?? 0) / 10, 0), 1)
+    const summary = item.snippet || item.summary
+    const { topic, evaluate, kind } = options.time
+    const titleTopic = topic ? topic(item.title) : 1
+    const snippetTopic = topic ? topic(summary) : 1
+    // 不能让通用的「最新版本」比产品名本身更重要；对政策类保留更多原词权重。
+    const focus = topic ? (kind === 'policy' ? 0.3 : 0.6) : 0
+    const titleScore = coverage(item.title) * (1 - focus) + titleTopic * focus
+    const snippetScore = coverage(summary) * (1 - focus) + snippetTopic * focus
+    // Search API: rerank_score ∈ [0, 3]，1.5 为优质结果阈值。
+    const rankScore = Math.min(Math.max((item.rerank ?? 0) / 3, 0), 1)
     const qualityScore = item.engine === 'deepseek-search-api' ? 1 : 0.6
-    const siteName = String(item.siteName ?? '').toLowerCase().replace(/\s+/g, '')
-    const brandHit = tokens.some(token => bare === token || labels.includes(token))
     const brandHostHit = brandHosts.some(domain => hostMatches(host, domain))
-    const siteHit = tokens.some(token => siteName.includes(token))
+    const siteHit = item.siteName && direct(item.siteName) >= 0.75
     const examHit = examHosts.some(domain => hostMatches(host, domain))
     const authorityHost = isAuthorityHost(host)
     const trusted = examHit || authorityHost || isTrustedHost(host)
     const portalHit = PORTAL_HOSTS.some(domain => hostMatches(host, domain))
-    // 官方/高校/媒体/品牌站不判广告；其余按域名库与文案特征判
-    const phrase = trusted || brandHit || brandHostHit ? { hit: false, strong: false, title: false } : adPhraseHit(item)
-    const adHost = brandHit || brandHostHit ? undefined : adHostKind(host)
+    // 媒体/高校可作为信源，但不能直接等同于用户正在查找的官网。
+    const phrase = trusted || brandHostHit ? { hit: false, title: false } : adPhraseHit(item)
+    const adHost = brandHostHit ? undefined : adHostKind(host)
     const sponsoredKind = adHost ?? (phrase.title ? 'other' : undefined)
     const demoted = adHost !== undefined || phrase.hit
-    const authority = item.authority >= 0 ? item.authority : (authorityHost ? 3 : 0)
-    const official = trusted || brandHostHit
-      || (brandHit && !/(^|\.)(baidu|sohu|sina|163|qq|toutiao|ifeng|thepaper|jiemian|yicai)\./.test(host))
-    // 权威/品牌站只在意图匹配时置顶，避免政采公告霸占「空调」这类选购词
-    const pinned = examHit || brandHostHit || (official && (intentOfficial || brandHit))
-    const ageDays = typeof item.date === 'string' && item.date !== '' ? (Date.now() - Date.parse(item.date)) / 86_400_000 : NaN
-    const freshnessScore = Number.isFinite(ageDays) ? Math.max(0, 1 - ageDays / 730) : 0.5
-    const stale = Number.isFinite(ageDays) && ageDays > 730 && !official
+    const authority = item.authority >= 0 ? Math.min(4, item.authority) : (authorityHost ? 3 : 0)
+    const official = examHit || brandHostHit
+    const pinned = official || (authorityHost && intentOfficial && Math.max(titleScore, snippetScore) >= 0.5)
+    const freshnessScore = evaluate(item.date, Math.max(titleTopic, snippetTopic))
     const scored = titleScore * weights.title + snippetScore * weights.snippet + rankScore * weights.rank
       + qualityScore * weights.quality + freshnessScore * weights.freshness
     rows.push({
       title: item.title,
       url,
       host,
-      snippet: item.snippet ?? '',
+      snippet: item.snippet || item.summary?.slice(0, 200) || '',
       summary: item.summary ?? '',
       siteName: item.siteName ?? '',
+      siteIcon: item.siteIcon ? publicUrl(item.siteIcon, blockedDomains) : '',
       date: item.date ?? '',
       engine: item.engine ?? 'deepseek-search-api',
       official,
@@ -1107,15 +1110,11 @@ function rank(results, query, exam, options = {}) {
         total: Math.round(scored * 100) / 100,
       },
       score: scored * 10 + authority * 0.6 + (examHit ? 20 : 0) + (official ? officialBoost : 0) + (brandHostHit ? 3 : 0)
-        + (siteHit ? 2.5 : 0) - (demoted ? 8 : 0) - (portalHit ? 2 : 0) - (stale ? 2 : 0),
+        + (siteHit ? 2.5 : 0) - (demoted ? 8 : 0) - (portalHit ? 2 : 0),
     })
   }
-  rows.sort((a, b) => {
-    if (a.tier !== b.tier) return b.tier - a.tier
-    return b.score - a.score
-  })
   return rerankSearchResults(rows, query, {
-    sliders: { rel: weightOptions.rel, fresh: weightOptions.freshW, off: weightOptions.off },
+    sliders: { rel: weightOptions.rel, fresh: weightOptions.fresh, off: weightOptions.off },
     officialHosts: brandHosts,
     pinnedOfficialDomain,
     blockedDomains,
@@ -1162,7 +1161,8 @@ async function suggestStock(query, cache) {
       score -= Math.max(0, row.name.length - textQuery.length) * 2
       return score
     }
-    const hit = candidates.sort((a, b) => scoreOf(b) - scoreOf(a))[0]
+    const hit = candidates.filter(row => row.name.includes(textQuery) || row.code.toUpperCase() === textQuery.toUpperCase())
+      .sort((a, b) => scoreOf(b) - scoreOf(a))[0]
     let value
     if (hit !== undefined) {
       const market = hit.market
@@ -1224,10 +1224,8 @@ async function eastmoneyWebsite(symbol, cache) {
 }
 
 /** 解析查询对应的公司官网：地区别称 → 品牌表 → A 股东财反查。 */
-async function resolveCompanyOfficial(query, market, cache) {
-  const alias = resolveOfficialAlias(query)
+async function resolveCompanyOfficial(alias, brand, market, cache) {
   if (alias !== undefined) return { host: alias.host, name: alias.name, source: 'alias' }
-  const brand = resolveBrand(query)
   if (brand !== undefined) return { host: brand.hosts[0], name: brand.name, source: 'brand' }
   if (market !== undefined && /^(sh|sz|bj)\d{6}$/.test(market.symbol)) {
     const web = await eastmoneyWebsite(market.symbol, cache)
@@ -1603,79 +1601,6 @@ async function homePayload(config, cache) {
   return { weather, generatedAt: new Date().toISOString() }
 }
 
-/** 多引擎以图搜图链接（零依赖兜底）。 */
-function imageSearchLinks(imageUrl) {
-  const url = encodeURIComponent(imageUrl ?? '')
-  return [
-    { id: 'google-lens', name: 'Google Lens', url: `https://lens.google.com/uploadbyurl?url=${url}` },
-    { id: 'baidu', name: '百度识图', url: `https://graph.baidu.com/s?image=${url}` },
-    { id: 'yandex', name: 'Yandex 图片', url: `https://yandex.com/images/search?rpt=imageview&url=${url}` },
-    { id: 'bing', name: 'Bing 视觉搜索', url: `https://www.bing.com/images/searchbyimage/upload?cbir=sbi&imgurl=${url}` },
-    { id: 'tineye', name: 'TinEye', url: `https://tineye.com/search?url=${url}` },
-    { id: 'saucenao', name: 'SauceNAO', url: `https://saucenao.com/search.php?url=${url}` },
-  ]
-}
-
-/**
- * 图搜图：DeepSeek 联网工具的 image_search（全家桶）为主。
- * 用户消息带图时模型可发起图片搜索，结果 kind 为 image_search，每条带 image_url。
- * API 暂不支持独立的图片搜索接口，只有这条通道。
- */
-async function deepseekImageSearch(ctx, dataUrl) {
-  const key = await deepseekKey(ctx)
-  if (key === undefined) throw new Error('NO_DEEPSEEK_KEY')
-  const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(dataUrl)
-  if (match === null) throw new Error('IMAGE_FORMAT')
-  const mediaType = match[1].toLowerCase()
-  const base64 = match[2].replace(/\s+/g, '')
-  const body = {
-    model: 'deepseek-flash',
-    max_tokens: 800,
-    tools: [{ type: 'deepseek_web_search', name: 'deepseek_web_search' }],
-    messages: [{
-      role: 'user',
-      content: [
-        { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
-        { type: 'text', text: '请用这张图片做以图搜图：找出图中内容的相似图片与来源网页。' },
-      ],
-    }],
-  }
-  const response = await fetch('https://api.deepseek.com/anthropic/v1/messages', {
-    method: 'POST',
-    headers: { 'x-api-key': key, 'content-type': 'application/json', 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify(body),
-    signal: timeout(90000),
-  })
-  if (!response.ok) {
-    const text = await response.text().catch(() => '')
-    throw new Error(`DeepSeek Messages HTTP ${response.status}: ${text.slice(0, 200)}`)
-  }
-  const data = await response.json()
-  const content = Array.isArray(data?.content) ? data.content : []
-  const recognition = content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim()
-  const images = []
-  const pages = []
-  for (const block of content) {
-    if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
-      for (const item of block.content) {
-        if (item.type !== 'web_search_result') continue
-        const imageUrl = safeUrl(item.image_url)
-        const pageUrl = safeUrl(item.url)
-        if (imageUrl !== '') {
-          images.push({ title: item.title ?? '', imageUrl, pageUrl, snippet: item.snippet ?? '' })
-        } else if (pageUrl !== '') {
-          pages.push({ title: item.title ?? '', url: pageUrl, snippet: item.snippet ?? '' })
-        }
-      }
-    }
-  }
-  return { recognition, images, pages }
-}
-
-function parseDataUrl(imageUrl) {
-  return /^data:/i.test(imageUrl) ? imageUrl : undefined
-}
-
 function safeHandler(fn, admit) {
   return async (request, response) => {
     if (admit !== undefined) {
@@ -1757,25 +1682,34 @@ export function apply(ctx, rawConfig = {}) {
         const value = Number(raw)
         return Number.isFinite(value) ? value : undefined
       }
-      const weightOptions = { rel: slider('rel'), fresh: slider('freshW'), off: slider('off') }
-      const exam = findExamRule(query)
-      const brand = resolveBrand(query)
-      const officialAlias = resolveOfficialAlias(query)
-      const special = detectSpecialNumber(query)
-      const searchQuery = exam !== undefined
+      const filters = webFilters(url.searchParams, query)
+      const time = timeProfile(query, { bounded: filters.bounded, expand: !filters.active })
+      const weightOptions = { rel: slider('rel'), fresh: slider('freshW'), off: slider('off'), time }
+      const exam = filters.active ? undefined : findExamRule(query)
+      const brand = filters.active ? undefined : resolveBrand(query)
+      const officialAlias = filters.active ? undefined : resolveOfficialAlias(query)
+      const special = filters.active ? undefined : detectSpecialNumber(query)
+      const marketMatch = filters.active ? undefined : detectMarket(query)
+      const expansion = expandQuery(query, !(filters.active || exam || brand || officialAlias || special || marketMatch))
+      const searchQuery = filters.active ? filters.query : exam !== undefined
         ? Array.from(query + ' ' + exam.hints).slice(0, 128).join('')
-        : ((brand !== undefined || officialAlias !== undefined) ? Array.from(query + ' 官网').slice(0, 128).join('') : query)
-      let market = detectMarket(query)
+        : expansion.hint ? query + ' ' + expansion.hint
+        : ((brand || officialAlias) && !/官网|官方/.test(query) ? Array.from(query + ' 官网').slice(0, 128).join('') : query)
+      let market = marketMatch
       let suggestion
-      if (market === undefined) {
+      const stockName = query.replace(/(?:股票|股价|行情|走势)$/, '').trim()
+      if (!filters.active && !exam && !special && !expansion.hint && time.kind === 'normal'
+          && market === undefined && /^[\p{Script=Han}A-Za-z0-9]{2,12}$/u.test(stockName)
+          && !/官网|官方|登录|入口|怎么|如何|为什么|什么|多少|教程|方法|查询|流程/.test(query)
+          && (brand || stockName !== query || classifyQueryIntent(query) === 'navigational')) {
         // 公司简称 / 中文公司名（如「菜百」「谷歌」「智谱」）→ 股票代码（A 股 / 港股 / 美股）
-        suggestion = await suggestStock(query, cache)
+        suggestion = await suggestStock(stockName, cache)
         if (suggestion !== undefined) market = { symbol: suggestion.symbol, kind: 'stock', label: suggestion.name }
       }
       const chartSymbol = suggestion?.klineSymbol ?? market?.symbol
       try {
         const [search, chart, official] = await Promise.all([
-          searchSources(ctx, searchQuery, fetchCount, config, { fresh }),
+          searchSources(ctx, searchQuery, fetchCount, config, { fresh, originalQuery: query, filtered: filters.active }),
           market === undefined ? Promise.resolve(null) : (async () => {
             try {
               const quote = await quoteFor(market.symbol)
@@ -1787,13 +1721,20 @@ export function apply(ctx, rawConfig = {}) {
               return { market: hasData ? market : null, quote: hasData ? quote : null, day, minute }
             } catch { return { market: null, quote: null, day: null, minute: null } }
           })(),
-          resolveCompanyOfficial(query, market, cache).catch(() => undefined),
+          filters.active ? undefined : resolveCompanyOfficial(officialAlias, brand, market, cache).catch(() => undefined),
         ])
-        // 已知官网集合：品牌表 / 考试官方 / 公司官网（品牌或东财反查）/ 地区别名 / 用户置顶
-        const extraOfficialHosts = [official?.host, officialAlias?.host, pinnedDomain]
+        // 手动置顶是个人偏好，不是对该域名或其子站的官方认证。
+        const isPinned = row => pinnedDomain !== '' && row.host?.replace(/^www\./, '') === pinnedDomain
+        const extraOfficialHosts = [official?.host, ...(brand?.hosts ?? [])]
           .filter(value => typeof value === 'string' && value !== '')
-        const rankOut = rank(search.results, query, exam, {
+        const candidates = search.results.filter(item => {
+          const host = hostOf(item.url).replace(/\.$/, '')
+          return (!filters.include || hostMatches(host, filters.include))
+            && (!filters.exclude || !hostMatches(host, filters.exclude))
+        })
+        const rankOut = rank(candidates, query, exam, {
           ...weightOptions,
+          expansion,
           extraOfficialHosts,
           pinnedOfficialDomain: pinnedDomain,
           blockedDomains,
@@ -1844,10 +1785,11 @@ export function apply(ctx, rawConfig = {}) {
             const hasOfficial = ranked.some(row => brand.hosts.some(domain => hostMatches(row.host, domain)))
             if (!hasOfficial) ranked = [synthetic(brand.name, brand.hosts[0], '官方网站'), ...ranked]
           }
-          // 用户手动置顶的官网：上游没召回时也补一条
-          if (pinnedDomain !== '' && !isBlockedHost(pinnedDomain, blockedDomains)
-            && !ranked.some(row => hostMatches(row.host, pinnedDomain))) {
-            ranked = [synthetic(query + ' · 官网（你置顶的）', pinnedDomain, '你在本机置顶的官方网站'), ...ranked]
+          // 用户手动置顶的站点：上游没召回时也补一条，不冒充已验证官网。
+          if (!filters.active && pinnedDomain !== '' && !isBlockedHost(pinnedDomain, blockedDomains)
+            && !ranked.some(isPinned)) {
+            ranked.unshift({ ...synthetic(query + ' · 你置顶的站点', pinnedDomain, '你在本机为这个搜索词置顶的站点'),
+              engine: 'user-pin', official: false, badge: null })
           }
         }
         // 特殊号码（110 / 12306 / 95588…）：号码信息永远第一条
@@ -1863,15 +1805,17 @@ export function apply(ctx, rawConfig = {}) {
         }
         // 0.3.5：命中用户置顶的官网行（含自动合成卡）打 userPinned，前端按钮切换为「取消置顶」
         if (pinnedDomain !== '' && !isBlockedHost(pinnedDomain, blockedDomains)) {
-          ranked = ranked.map(row => (row.host && hostMatches(row.host, pinnedDomain))
+          ranked = ranked.map(row => isPinned(row)
             ? { ...row, userPinned: true, pinnedQueryKey: pinKey }
             : row)
+          const pinnedIndex = ranked.findIndex(row => row.userPinned)
+          if (special === undefined && pinnedIndex > 0) ranked.unshift(...ranked.splice(pinnedIndex, 1))
         }
         const totalResults = ranked.reduce((n, row) => n + 1 + (Array.isArray(row.foldedResults) ? row.foldedResults.length : 0), 0)
         await appendUsage({
           ts: new Date().toISOString(), query, count, ok: true,
           elapsedMs: Date.now() - startedAt, engine: search.engine, cached: search.cached,
-          billable: search.cached !== true && search.engine === 'deepseek-search-api',
+          billable: search.billable === true,
         })
         return {
           query,
@@ -1887,6 +1831,8 @@ export function apply(ctx, rawConfig = {}) {
           results: ranked,
           totalResults,
           intent: rankIntent,
+          queryHint: expansion.hint,
+          timeIntent: time.kind,
           cacheHit: search.cached === true,
           fetchCount,
           engine: search.engine,
@@ -2007,31 +1953,22 @@ export function apply(ctx, rawConfig = {}) {
 
     route(`${API}/image-search`, handle(async (request) => {
       if (request.method !== 'POST') throw httpError(405, 'METHOD_NOT_ALLOWED')
-      const rawBody = await readBody(request)
+      const startedAt = Date.now()
+      const rawBody = await readBody(request, 48 * 1024 * 1024)
       let payload
       try { payload = JSON.parse(rawBody.toString('utf8')) } catch { throw httpError(400, 'BAD_JSON') }
-      const image = typeof payload?.image === 'string' ? payload.image : ''
-      if (image.length === 0) throw httpError(400, 'EMPTY_IMAGE')
-      const dataUrl = parseDataUrl(image)
-      let engine = 'links'
-      let recognition = ''
-      let images = []
-      let pages = []
-      let deepseekError = ''
-      if (dataUrl !== undefined) {
-        try {
-          const deep = await deepseekImageSearch(ctx, dataUrl)
-          engine = 'deepseek-image-search'
-          recognition = deep.recognition
-          images = deep.images
-          pages = deep.pages
-        } catch (error) {
-          deepseekError = describeFetchError(error)
-        }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw httpError(400, 'BAD_JSON')
+      // 只记类型和耗时，不落盘图片、临时链接及辅助描述。
+      const kind = payload.mode === 'recognize' ? 'recognize' : 'image'
+      let result
+      try {
+        const { blockedDomains } = await prefs.ready()
+        result = await searchImages(payload, { key: await deepseekKey(ctx), blockedDomains })
+        return { ...result, elapsedMs: Date.now() - startedAt }
+      } finally {
+        await appendUsage({ ts: new Date().toISOString(), kind, engine: result?.engine ?? 'none',
+          ok: !!result, billable: result?.billable === true, elapsedMs: Date.now() - startedAt })
       }
-      const links = dataUrl !== undefined ? [] : imageSearchLinks(image)
-      if (dataUrl !== undefined && images.length === 0 && pages.length === 0 && deepseekError === '') deepseekError = 'NO_IMAGE_RESULTS'
-      return { engine, recognition, images, pages, links, deepseekError }
     }))
 
     ctx.effect(() => () => {

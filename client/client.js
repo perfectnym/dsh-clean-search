@@ -6,7 +6,7 @@
  * 样式只用 --dsw-alias-* 主题 token，跟随深浅色。
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-clean-search',
+  id: '@perfectnym/dsh-clean-search',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -25,33 +25,46 @@ window.__ModuleLoader__.load({
       noResults: '没有找到结果', loading: '加载中…', retry: '重试',
       official: '官网', day: '日K', minute: '分时',
       change: '涨跌', open: '开', high: '高', low: '低',
-      imageTitle: '以图搜图', imageHint: '上传或拖入一张图片，找相似图片与来源',
-      recognition: '识别结果', similar: '相似图片', pages: '来源网页', links: '到引擎里继续搜',
-      deepseekFailed: 'DeepSeek 图搜未返回结果，已附上多引擎搜索链接',
+      web: '网页', images: '图片', findImages: '搜图', imageHint: '点击选择或拖入图片，查找相似图与来源',
+      imagePrompt: '输入关键词搜图', refine: '补充描述，如「黑色同款」（可选）',
+      recognition: '识别结果', similar: '相似图片', pages: '来源网页', findSimilar: '搜相似图',
+      cropHint: '拖动框选局部，也可直接搜整图。框选时会发送整图和选区坐标。',
+      clearRegion: '清除选区', removeImage: '移除图片', recognize: 'AI 识图', aiCost: 'AI 识图分析整图，另按 Token 计费',
+      previous: '上一张', next: '下一张', openImage: '打开图片', expired: '图片不可用或已过期',
+      previousImages: '返回上组图片', changed: '搜索条件已更改，请点「搜图」更新结果。',
+      preparing: '正在本地读取图片…', searching: '正在搜图…', recognizing: 'AI 正在识别整图…',
+      keyError: '请在 DSH 中检查 DeepSeek API Key', balanceError: 'DeepSeek 账户余额不足',
+      rateError: '请求过于频繁，请稍后重试', riskError: '该内容无法检索，请更换关键词或图片', imageFailed: '请求失败，请稍后重试',
+      filters: '搜索工具', site: '指定网站', excludeSite: '排除网站', lang: '语言', any: '不限', zh: '中文', en: '英文',
+      period: '时间', pastDay: '近一天', pastWeek: '近一周', pastMonth: '近一个月', custom: '自定义',
+      after: '晚于', before: '早于', exact: '精确匹配', badSite: '请填写域名，例如 example.com', badDate: '请选择有效的日期范围',
       chooseImage: '选择图片', quick: '试试', searchHint: '搜索你想了解的一切',
       minutesAgo: '分钟前', hoursAgo: '小时前', rise: '涨', fall: '跌',
       tencent: '腾讯证券', sina: '新浪财经', source: '来源',
       homeHint: '提示：搜索「上证指数」「美元人民币」「螺纹钢」可直接查看 K 线与分时图',
-      imageDropHint: '支持 PNG / JPG / WebP，最大 6 MB，也可以直接拖进来',
-      imageTooLarge: '图片超过 6 MB，请选择更小的图片',
-      imageTypeError: '只支持图片文件',
-      imageNoResult: 'DeepSeek 没有找到这张图的相似结果',
+      imageDropHint: 'PNG / JPG / WebP / GIF，最大 32 MiB。选图后先在本地预览。',
+      imageTooLarge: '图片超过 32 MiB，请选择更小的图片',
+      imageTypeError: '无法读取图片，请选择有效的 PNG、JPG、WebP 或 GIF',
+      imageNoResult: '没有可展示的图片，试试其他关键词或更换选区',
       officialEntry: '官方入口', sponsored: '培训机构',
       trainingAd: '培训机构', medicalAd: '医疗广告', financeAd: '金融广告', ad: '广告',
       recentSearches: '最近搜索', clear: '清空', read: '阅读', reading: '阅读中…',
       openOriginal: '原网页', truncated: '内容过长，已截断',
       cachedAt: '缓存 · {n} 分钟前', refresh: '刷新',
+      literalSearch: '精确匹配 · 未扩展检索词',
+      extraTerm: '已补充检索词：{term}', newsTime: '新闻 · 优先近期报道', policyTime: '政策 · 参考发布时间',
+      releaseTime: '版本 · 优先近期发布', fixedTime: '指定时间或版本 · 不按新旧加分',
       sortPrefs: '排序偏好', sortHint: '拖动滑杆调整排序权重：相关性影响标题/摘要/排序分，时效影响新旧内容，官网优先影响官方站点加成。',
       sliderRelevance: '相关性', sliderFreshness: '时效', sliderOfficial: '官网优先',
       reset: '重置', apply: '应用',
-      usageToday: '今日搜索 {n} 次 · 约 ¥{cost}',
+      usageToday: '今日搜索 {n} 次（含搜图 {images} 次）· 约 ¥{cost} · AI 识图 {ai} 次另计',
       imageTimeout: '图搜超时（图片较大或网络较慢），请换小一点的图或稍后重试',
       call: '拨打', officialSite: '官网',
-      pinOfficial: '置顶官网', blockSite: '屏蔽此站', foldedMore: '展开同站其余 {n} 条', foldedLess: '收起同站其余结果',
+      pinOfficial: '置顶此站', pinned: '你已置顶', blockSite: '屏蔽此站', foldedMore: '展开同站其余 {n} 条', foldedLess: '收起同站其余结果',
       unpinOfficial: '取消置顶', prefsManage: '偏好管理', prefsTitle: '个人搜索偏好管理', prefsClose: '收起',
-      pinnedListTitle: '已手动置顶的官网（{n}）', blockedListTitle: '已屏蔽的站点域名（{n}）',
+      pinnedListTitle: '已手动置顶的站点（{n}）', blockedListTitle: '已屏蔽的站点域名（{n}）',
       noPinned: '暂无手动置顶记录', noBlocked: '暂无屏蔽域名', removePinHint: '移除该置顶', restoreSiteHint: '恢复该站点',
-      undo: '撤销', undoBlock: '已屏蔽站点 {domain}', undoPin: '已将 {domain} 置顶为当前词官网', undoUnpin: '已取消 {domain} 的官网置顶',
+      undo: '撤销', undoBlock: '已屏蔽站点 {domain}', undoPin: '已为当前搜索词置顶 {domain}', undoUnpin: '已取消置顶 {domain}',
     }
     const ENDICT = {
       nav: 'Clean Search', title: 'Clean Search', subtitle: 'No ads · Official sites first · Live markets',
@@ -65,33 +78,46 @@ window.__ModuleLoader__.load({
       noResults: 'No results', loading: 'Loading…', retry: 'Retry',
       official: 'Official', day: 'Daily', minute: 'Intraday',
       change: 'Change', open: 'O', high: 'H', low: 'L',
-      imageTitle: 'Search by image', imageHint: 'Drop or upload an image to find similar images and sources',
-      recognition: 'Recognition', similar: 'Similar images', pages: 'Source pages', links: 'Continue on an engine',
-      deepseekFailed: 'DeepSeek image search returned nothing; engine links are provided below',
+      web: 'Web', images: 'Images', findImages: 'Search', imageHint: 'Choose or drop an image to find similar images and sources',
+      imagePrompt: 'Search images by keyword', refine: 'Add a description (optional)',
+      recognition: 'Recognition', similar: 'Similar images', pages: 'Source pages', findSimilar: 'Find similar',
+      cropHint: 'Drag to select a region or search the whole image. The entire image and selection coordinates are sent.',
+      clearRegion: 'Clear selection', removeImage: 'Remove image', recognize: 'Identify with AI', aiCost: 'AI analyzes the entire image. Token charges apply separately.',
+      previous: 'Previous', next: 'Next', openImage: 'Open image', expired: 'Image unavailable or expired',
+      previousImages: 'Previous results', changed: 'Search criteria changed. Search again to update the results.',
+      preparing: 'Reading image locally…', searching: 'Searching images…', recognizing: 'AI is analyzing the full image…',
+      keyError: 'Check your DeepSeek API key in DSH', balanceError: 'Insufficient DeepSeek balance',
+      rateError: 'Too many requests. Try again later.', riskError: 'Try another image or query.', imageFailed: 'Request failed. Try again later.',
+      filters: 'Search tools', site: 'Include site', excludeSite: 'Exclude site', lang: 'Language', any: 'Any', zh: 'Chinese', en: 'English',
+      period: 'Time', pastDay: 'Past day', pastWeek: 'Past week', pastMonth: 'Past month', custom: 'Custom',
+      after: 'After', before: 'Before', exact: 'Exact phrase', badSite: 'Enter a domain like example.com', badDate: 'Select a valid date range',
       chooseImage: 'Choose image', quick: 'Try', searchHint: 'Search anything',
       minutesAgo: 'minutes ago', hoursAgo: 'hours ago', rise: 'up', fall: 'down',
       tencent: 'Tencent', sina: 'Sina', source: 'Source',
       homeHint: 'Tip: search SSE Index, USD/CNY or rebar futures to see candlestick and intraday charts',
-      imageDropHint: 'PNG / JPG / WebP up to 6 MB, or drag it in',
-      imageTooLarge: 'Image is larger than 6 MB; please pick a smaller one',
-      imageTypeError: 'Only image files are supported',
-      imageNoResult: 'DeepSeek found no similar image for this picture',
+      imageDropHint: 'PNG / JPG / WebP / GIF up to 32 MiB. Preview locally before sending.',
+      imageTooLarge: 'Image exceeds 32 MiB. Choose a smaller one.',
+      imageTypeError: 'Choose a valid PNG, JPG, WebP or GIF image.',
+      imageNoResult: 'No images to show. Try another query or selection.',
       officialEntry: 'Official entries', sponsored: 'Training',
       trainingAd: 'Training', medicalAd: 'Medical ad', financeAd: 'Finance ad', ad: 'Ad',
       recentSearches: 'Recent searches', clear: 'Clear', read: 'Read', reading: 'Reading…',
       openOriginal: 'Original page', truncated: 'Content truncated',
       cachedAt: 'Cached · {n} min ago', refresh: 'Refresh',
+      literalSearch: 'Exact phrase · No query expansion',
+      extraTerm: 'Added search term: {term}', newsTime: 'News · Recent coverage preferred', policyTime: 'Policy · Publication date considered',
+      releaseTime: 'Versions · Recent releases preferred', fixedTime: 'Time or version specified · No recency boost',
       sortPrefs: 'Ranking preferences', sortHint: 'Drag the sliders to weight relevance, freshness and official-site priority.',
       sliderRelevance: 'Relevance', sliderFreshness: 'Freshness', sliderOfficial: 'Official priority',
       reset: 'Reset', apply: 'Apply',
-      usageToday: 'Searches today: {n} · about ¥{cost}',
+      usageToday: 'Today: {n} searches ({images} image) · about ¥{cost} · {ai} AI requests billed separately',
       imageTimeout: 'Image search timed out (large image or slow network). Try a smaller image or retry later.',
       call: 'Call', officialSite: 'Website',
-      pinOfficial: 'Pin official', blockSite: 'Block site', foldedMore: 'Show {n} more from this site', foldedLess: 'Collapse',
-      unpinOfficial: 'Unpin official', prefsManage: 'Preferences', prefsTitle: 'Search preferences', prefsClose: 'Collapse',
-      pinnedListTitle: 'Pinned official sites ({n})', blockedListTitle: 'Blocked domains ({n})',
+      pinOfficial: 'Pin site', pinned: 'Pinned by you', blockSite: 'Block site', foldedMore: 'Show {n} more from this site', foldedLess: 'Collapse',
+      unpinOfficial: 'Unpin site', prefsManage: 'Preferences', prefsTitle: 'Search preferences', prefsClose: 'Collapse',
+      pinnedListTitle: 'Pinned sites ({n})', blockedListTitle: 'Blocked domains ({n})',
       noPinned: 'No pinned sites', noBlocked: 'No blocked domains', removePinHint: 'Remove pin', restoreSiteHint: 'Restore site',
-      undo: 'Undo', undoBlock: 'Blocked {domain}', undoPin: 'Pinned {domain} as the official site for this query', undoUnpin: 'Unpinned {domain}',
+      undo: 'Undo', undoBlock: 'Blocked {domain}', undoPin: 'Pinned {domain} for this query', undoUnpin: 'Unpinned {domain}',
     }
 
     let t = key => ZHDICT[key] ?? key
@@ -193,7 +219,7 @@ window.__ModuleLoader__.load({
 /* ---- header ---- */
 .csearch-header{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:40px;}
 .csearch-brand{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;letter-spacing:.2px;color:var(--dsw-alias-label-secondary,#5c6570);}
-.csearch-brand-dot{width:20px;height:20px;border-radius:7px;background:linear-gradient(135deg,#4c86ff,#1f5ae0);display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;}
+.csearch-brand-dot{width:20px;height:20px;border-radius:7px;background:var(--dsw-alias-brand-primary);display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-bg-base);font-size:11px;font-weight:700;}
 .csearch-weather{display:inline-flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);background:var(--dsw-alias-bg-layer-1,#fff);font-size:12px;color:var(--dsw-alias-label-secondary,#5c6570);cursor:pointer;font:inherit;}
 .csearch-weather:hover{border-color:var(--dsw-alias-brand-primary,#3d7bfd);}
 .csearch-weather b{font-size:14px;color:var(--dsw-alias-label-primary,#1f2328);font-variant-numeric:tabular-nums;}
@@ -201,15 +227,15 @@ window.__ModuleLoader__.load({
 
 /* ---- hero ---- */
 .csearch-hero{display:flex;flex-direction:column;align-items:center;padding:56px 0 34px;}
-.csearch-logo{font-size:46px;font-weight:800;letter-spacing:1px;line-height:1.1;background:linear-gradient(120deg,#4c86ff 10%,#2f6bf0 46%,#8f7bff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;user-select:none;}
+.csearch-logo{font-size:46px;font-weight:800;letter-spacing:1px;line-height:1.1;color:var(--dsw-alias-brand-primary);user-select:none;}
 .csearch-tagline{margin-top:10px;font-size:13px;letter-spacing:.4px;color:var(--dsw-alias-label-tertiary,#8b93a1);}
-.csearch-search{display:flex;align-items:center;gap:10px;width:min(680px,100%);margin-top:30px;padding:6px 8px 6px 20px;border-radius:999px;border:1.5px solid var(--dsw-alias-border-l2,#e5e7eb);background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 8px 28px rgba(61,123,253,.10),0 2px 6px rgba(31,35,40,.04);transition:border-color .18s ease,box-shadow .18s ease;}
-.csearch-search:focus-within{border-color:var(--dsw-alias-brand-primary,#3d7bfd);box-shadow:0 8px 30px rgba(61,123,253,.22),0 0 0 4px rgba(61,123,253,.10);}
+.csearch-search{display:flex;align-items:center;gap:10px;width:min(680px,100%);margin-top:30px;padding:6px 8px 6px 20px;border-radius:999px;border:1.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:0 8px 28px color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);transition:border-color .18s ease,box-shadow .18s ease;}
+.csearch-search:focus-within{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 4px color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);}
 .csearch-search-icon{flex:none;color:var(--dsw-alias-label-tertiary,#8b93a1);display:inline-flex;}
 .csearch-input{flex:1 1 auto;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:15px;line-height:24px;color:var(--dsw-alias-label-primary,#1f2328);padding:8px 0;}
 .csearch-input::placeholder{color:var(--dsw-alias-label-tertiary,#8b93a1);font-size:14px;}
 .csearch-actions{display:flex;align-items:center;gap:6px;flex:none;}
-.csearch-btn{border:0;border-radius:999px;background:linear-gradient(135deg,#4c86ff,#2f6bf0);color:#fff;font:inherit;font-size:13px;font-weight:600;padding:9px 18px;cursor:pointer;white-space:nowrap;transition:filter .15s ease,transform .15s ease;}
+.csearch-btn{border:0;border-radius:999px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);font:inherit;font-size:13px;font-weight:600;padding:9px 18px;cursor:pointer;white-space:nowrap;transition:filter .15s ease,transform .15s ease;}
 .csearch-btn:hover{filter:brightness(1.06);}
 .csearch-btn:active{transform:scale(.98);}
 .csearch-btn.ghost{background:var(--dsw-alias-bg-layer-2,#f3f4f6);color:var(--dsw-alias-label-secondary,#5c6570);font-weight:500;}
@@ -261,8 +287,7 @@ window.__ModuleLoader__.load({
 
 /* ---- results ---- */
 .csearch-topbar{display:flex;align-items:center;gap:10px;margin-bottom:18px;}
-.csearch-search.compact{width:auto;flex:1 1 auto;margin:0;padding:4px 6px 4px 16px;box-shadow:0 2px 10px rgba(31,35,40,.05);border-radius:999px;}
-.csearch-search.compact:focus-within{box-shadow:0 2px 14px rgba(61,123,253,.18),0 0 0 3px rgba(61,123,253,.10);}
+.csearch-search.compact{width:auto;margin:0;}
 .csearch-chart-inline{margin:10px 0 6px;}
 .csearch-chart-inline .csearch-chart{margin:0;}
 .csearch-results{margin-top:2px;}
@@ -274,11 +299,12 @@ window.__ModuleLoader__.load({
 /* ---- 搜索结果页：参考百度 / 谷歌（列表式、蓝标题、灰摘要、来源行） ---- */
 .csearch-topbar{max-width:760px;margin:0 auto 6px;display:flex;align-items:center;gap:10px;padding-top:6px;}
 .csearch-topbar .csearch-search-wrap{flex:1 1 auto;width:auto;margin:0;}
-.csearch-search.compact{flex:1 1 auto;padding:6px 8px 6px 18px;height:44px;border-radius:999px;box-shadow:0 2px 12px rgba(31,35,40,.06);}
+.csearch-search.compact{flex:1 1 auto;padding:6px 8px 6px 18px;height:44px;border-radius:999px;}
 .csearch-search.compact .csearch-input{font-size:15px;}
-.csearch-search.compact:focus-within{box-shadow:0 2px 16px rgba(61,123,253,.16),0 0 0 3px rgba(61,123,253,.10);}
 .sr-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:760px;margin:0 auto;padding:4px 2px 12px;border-bottom:1px solid var(--dsw-alias-border-l1,#eef0f3);font-size:12.5px;color:var(--dsw-alias-label-tertiary,#8b93a1);}
+.sr-toolbar,.sr-tools{flex-wrap:wrap;}
 .sr-tools{display:flex;align-items:center;gap:16px;}
+.sr-context{max-width:760px;margin:8px auto 0;font-size:12.5px;line-height:1.6;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary);}
 .sr-tool-link{border:0;background:none;font:inherit;font-size:12.5px;color:var(--dsw-alias-label-tertiary,#8b93a1);cursor:pointer;padding:0;}
 .sr-tool-link:hover{color:var(--dsw-alias-brand-primary,#3d7bfd);}
 .sr-list{max-width:760px;margin:0 auto;}
@@ -302,6 +328,7 @@ window.__ModuleLoader__.load({
 .sr-act-right .sr-read{margin-left:0;}
 .sr-quick{display:inline-flex;gap:8px;opacity:0;transition:opacity .15s ease;}
 .sr-item:hover .sr-quick,.sr-item:focus-within .sr-quick{opacity:1;}
+@media (hover:none){.sr-quick{opacity:1;}}
 .sr-quick-btn{border:0;background:none;padding:0;font:inherit;font-size:12px;color:var(--dsw-alias-label-tertiary,#8b93a1);cursor:pointer;}
 .sr-quick-btn:hover{color:var(--dsw-alias-brand-primary,#3d7bfd);}
 .sr-undo-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 12px;margin:8px 0 12px;border-radius:8px;font-size:13px;background:var(--dsw-alias-bg-layer-2,#f6f8fa);border:1px solid var(--dsw-alias-border-l2,#e5e7eb);color:var(--dsw-alias-label-primary,#1f2328);}
@@ -359,7 +386,7 @@ window.__ModuleLoader__.load({
 .csearch-svg{display:block;width:100%;height:auto;}
 
 /* ---- search history / notices / cache / reader / sliders ---- */
-.csearch-search-wrap{position:relative;width:min(680px,100%);margin:30px auto 0;}
+.csearch-search-wrap{position:relative;min-width:0;width:min(680px,100%);margin:12px auto 0;}
 .csearch-search-wrap .csearch-search{margin-top:0;width:100%;}
 .csearch-topbar .csearch-search-wrap{flex:1 1 auto;width:auto;margin:0;}
 .csearch-history{position:absolute;left:0;right:0;top:calc(100% + 8px);z-index:20;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,#e5e7eb);border-radius:14px;box-shadow:0 12px 36px rgba(31,35,40,.14);padding:8px;max-height:320px;overflow:auto;}
@@ -368,7 +395,7 @@ window.__ModuleLoader__.load({
 .csearch-history-clear:hover{color:var(--dsw-alias-brand-primary,#3d7bfd);}
 .csearch-history-item{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;font:inherit;font-size:13px;color:var(--dsw-alias-label-secondary,#5c6570);padding:8px 10px;border-radius:9px;cursor:pointer;text-align:left;}
 .csearch-history-item:hover,.csearch-history-item.on{background:var(--dsw-alias-bg-layer-2,#f3f4f6);color:var(--dsw-alias-label-primary,#1f2328);}
-.csearch-home-meta{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:14px;font-size:12px;}
+.csearch-home-meta{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;text-align:center;gap:14px;margin-top:14px;font-size:12px;}
 .csearch-link-btn{border:0;background:none;font:inherit;font-size:12px;color:var(--dsw-alias-brand-primary,#3d7bfd);cursor:pointer;padding:0;}
 .csearch-link-btn:hover{text-decoration:underline;}
 .csearch-notice{font-size:12px;line-height:18px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b45309) 10%,transparent);color:var(--dsw-alias-state-warn-primary,#b45309);border-radius:10px;padding:8px 12px;margin:8px 0;}
@@ -440,14 +467,41 @@ window.__ModuleLoader__.load({
 .csearch-pages a:hover{text-decoration:underline;}
 .csearch-recognition{font-size:13.5px;line-height:22px;white-space:pre-wrap;color:var(--dsw-alias-label-primary,#1f2328);margin-top:4px;}
 /* ---- 以图搜图结果页 ---- */
-.csearch-imgpage .csearch-topbar{max-width:760px;margin:0 auto 18px;}
-.img-title{font-size:16px;font-weight:700;}
+.csearch-channels,.csearch-filters,.csearch-stage{max-width:760px;margin:0 auto 14px;}
+.csearch-channels,.csearch-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
+.csearch-channels{gap:16px;padding-top:6px;}
+.csearch-hero .csearch-channels{margin:14px 0 0;}
+.csearch-tab{font:inherit;font-size:14px;cursor:pointer;padding:7px 6px;border:0;background:transparent;border-bottom:2px solid transparent;color:var(--dsw-alias-label-secondary);}
+.csearch-tab:hover,.csearch-tab[aria-pressed=true]{color:var(--dsw-alias-brand-primary);}
+.csearch-tab[aria-pressed=true]{font-weight:600;border-bottom-color:currentColor;cursor:default;}
+.csearch-channels .csearch-btn{margin-left:auto;}
+.csearch-filters,.csearch-stage{padding:14px;border-radius:14px;background:var(--dsw-alias-bg-layer-2);box-sizing:border-box;font-size:13px;}
+.csearch-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px;margin-bottom:12px;}
+.csearch-fields label{display:grid;gap:4px;color:var(--dsw-alias-label-secondary);}
+.csearch-fields input,.csearch-fields select{min-width:0;font:inherit;padding:7px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);}
+.csearch-root .csearch-btn:disabled,.csearch-imgpage button:disabled{opacity:.55;cursor:default;}
+.csearch-root .csearch-search{box-sizing:border-box;min-width:0;}
+.csearch-imgpage .csearch-search{flex:1;}
+.csearch-imgpage .img-drop{display:block;box-sizing:border-box;width:100%;font:inherit;}
+.csearch-stage{text-align:center;}
+.csearch-row{justify-content:center;}
+.csearch-crop{position:relative;display:inline-block;max-width:100%;overflow:hidden;border-radius:8px;line-height:0;}
+.csearch-crop img{display:block;max-width:100%;max-height:260px;touch-action:none;user-select:none;cursor:crosshair;}
+.csearch-crop span{position:absolute;pointer-events:none;box-sizing:border-box;border:2px solid var(--dsw-alias-brand-primary);box-shadow:0 0 0 100vmax color-mix(in srgb,var(--dsw-alias-label-primary) 40%,transparent);}
+.csearch-stage p{margin:8px 0;color:var(--dsw-alias-label-secondary);}
+.csearch-preview{width:min(880px,92%);max-height:90%;overflow:auto;box-sizing:border-box;padding:16px;border:1px solid var(--dsw-alias-border-l2);border-radius:16px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);font-size:14px;text-align:center;overflow-wrap:anywhere;}
+.csearch-preview::backdrop{background:color-mix(in srgb,var(--dsw-alias-label-primary) 46%,transparent);}
+.csearch-large{display:grid;place-items:center;margin:14px 0;min-height:120px;}
+.csearch-large img{max-height:55vh;max-width:100%;object-fit:contain;}
+.csearch-imgpage .img-card{padding:0;min-width:0;text-align:left;cursor:pointer;color:inherit;}
+.csearch-imgpage .img-thumb{font-size:12px;text-align:center;}
+.csearch-imgpage .img-note{margin:8px 0;}
 .img-drop{max-width:760px;margin:0 auto;border:1.5px dashed var(--dsw-alias-border-l3,#d9dde3);border-radius:18px;padding:56px 24px;text-align:center;cursor:pointer;background:var(--dsw-alias-bg-layer-1,#fff);transition:border-color .18s ease,background .18s ease;}
 .img-drop:hover,.img-drop.over{border-color:var(--dsw-alias-brand-primary,#3d7bfd);background:color-mix(in srgb,var(--dsw-alias-brand-primary,#3d7bfd) 4%,var(--dsw-alias-bg-layer-1,#fff));}
 .img-drop-icon{display:flex;justify-content:center;color:var(--dsw-alias-label-tertiary,#8b93a1);}
 .img-drop-title{font-size:15px;font-weight:600;margin-top:14px;color:var(--dsw-alias-label-primary,#1f2328);}
 .img-drop-hint{font-size:12.5px;color:var(--dsw-alias-label-tertiary,#8b93a1);margin-top:6px;}
-.img-result{max-width:760px;margin:0 auto;}
+.img-result{margin:20px auto;}
 .img-section{margin-top:26px;}
 .img-section:first-child{margin-top:0;}
 .img-section-title{font-size:13px;font-weight:700;color:var(--dsw-alias-label-secondary,#5c6570);margin-bottom:12px;letter-spacing:.2px;}
@@ -458,16 +512,16 @@ window.__ModuleLoader__.load({
 .cs-md-list{margin:0 0 10px;padding-left:20px;font-size:14px;line-height:1.75;color:var(--dsw-alias-label-primary,#1f2328);}
 .cs-md-list li{margin:3px 0;}
 .cs-md-hr{height:1px;background:var(--dsw-alias-border-l1,#eef0f3);margin:14px 0;}
-.img-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;}
+.img-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(160px,100%),1fr));gap:14px;}
 .img-card{display:block;text-decoration:none;border-radius:12px;overflow:hidden;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l1,#eef0f3);transition:box-shadow .18s ease,transform .18s ease,border-color .18s ease;}
-.img-card:hover{box-shadow:0 8px 24px rgba(31,35,40,.12);transform:translateY(-2px);border-color:var(--dsw-alias-border-l2,#e5e7eb);}
+.img-card:hover{box-shadow:0 8px 24px color-mix(in srgb,var(--dsw-alias-label-primary) 12%,transparent);transform:translateY(-2px);border-color:var(--dsw-alias-border-l2);}
 .img-thumb{aspect-ratio:1;background:var(--dsw-alias-bg-layer-2,#f3f4f6);display:flex;align-items:center;justify-content:center;overflow:hidden;}
 .img-thumb img{width:100%;height:100%;object-fit:cover;display:block;}
 .img-cap{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary,#5c6570);padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .img-pages{display:flex;flex-direction:column;}
 .img-page{display:block;padding:11px 2px;border-bottom:1px solid var(--dsw-alias-border-l1,#eef0f3);text-decoration:none;}
 .img-page:last-child{border-bottom:0;}
-.img-page-title{font-size:14px;line-height:21px;color:#1a0dab;color:color-mix(in srgb,var(--dsw-alias-brand-primary,#1a0dab) 80%,#1a0dab);}
+.img-page-title{font-size:14px;line-height:21px;color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere;}
 .img-page:hover .img-page-title{text-decoration:underline;}
 .img-page-host{font-size:12px;color:var(--dsw-alias-label-tertiary,#8b93a1);margin-top:2px;}
 .img-links{display:flex;flex-wrap:wrap;gap:8px;}
@@ -823,8 +877,67 @@ window.__ModuleLoader__.load({
           h('span', null, quote.time || '')) : null)
     }
 
-    function HomeView({ onSearch, onImage, home, error, loading, onOpenWeather, usage, onOpenSort, focusTick }) {
-      const [query, setQuery] = useState('')
+    function Channels({ images = false, onSwitch, children }) {
+      const tab = (key, current) => h('button', { type: 'button', className: 'csearch-tab', 'aria-pressed': current,
+        onClick: current ? undefined : onSwitch }, t(key))
+      return h('div', { className: 'csearch-channels' }, tab('web', !images), tab('images', images), children)
+    }
+
+    function SearchTools({ filters, onApply, onImages }) {
+      const [open, setOpen] = useState(false)
+      const [draft, setDraft] = useState(filters)
+      const [error, setError] = useState('')
+      const field = (key, options) => {
+        const props = { value: draft[key] || '', onChange: event => setDraft({ ...draft, [key]: event.target.value }) }
+        return h('label', { key }, t(key), options
+          ? h('select', props, options.map(value => h('option', { key: value, value }, t(value || 'any'))))
+          : h('input', { ...props, type: key === 'after' || key === 'before' ? 'date' : 'text', placeholder: 'example.com' }))
+      }
+      const apply = event => {
+        event.preventDefault()
+        const next = { ...draft, site: draft.site?.trim(), excludeSite: draft.excludeSite?.trim() }
+        for (const domain of [next.site, next.excludeSite]) {
+          if (domain && (domain.length > 253 || !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(domain))) return setError(t('badSite'))
+        }
+        if (next.period === 'custom') {
+          if ((!next.after && !next.before) || (next.after && next.before && next.after >= next.before)) return setError(t('badDate'))
+        } else {
+          delete next.after; delete next.before
+          if (next.period) {
+            const date = new Date()
+            date.setDate(date.getDate() - ({ pastDay: 1, pastWeek: 7, pastMonth: 30 })[next.period])
+            next.after = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+          }
+        }
+        onApply(next)
+      }
+      const active = Object.values(filters).filter(Boolean).length > 0
+      return h(React.Fragment, null,
+        h(Channels, { onSwitch: onImages }, h('button', { className: 'csearch-btn mini' + (active ? '' : ' ghost'),
+          'aria-expanded': open, onClick: () => setOpen(!open) }, t('filters') + (active ? ' ✓' : '') + (open ? ' ▴' : ' ▾'))),
+        open ? h('form', { className: 'csearch-filters', onSubmit: apply },
+          h('div', { className: 'csearch-fields' }, field('site'), field('excludeSite'), field('lang', ['', 'zh', 'en']),
+            field('period', ['', 'pastDay', 'pastWeek', 'pastMonth', 'custom']),
+            draft.period === 'custom' ? [field('after'), field('before')] : null),
+          error ? h('div', { className: 'csearch-error', role: 'alert' }, error) : null,
+          h('div', { className: 'csearch-row' },
+            h('label', { style: { marginRight: 'auto' } }, h('input', { type: 'checkbox', checked: draft.exact === '1',
+              onChange: e => setDraft({ ...draft, exact: e.target.checked ? '1' : '' }) }), ' ', t('exact')),
+            h('button', { type: 'button', className: 'csearch-btn mini ghost', onClick: () => {
+              setDraft({}); setError(''); if (active) onApply({})
+            } }, t('reset')),
+            h('button', { className: 'csearch-btn mini', type: 'submit' }, t('apply')))) : null)
+    }
+
+    function SiteIcon({ item }) {
+      const [failed, setFailed] = useState(false)
+      return item.siteIcon && !failed
+        ? h('img', { className: 'sr-fav', src: item.siteIcon, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: () => setFailed(true) })
+        : h('span', { className: 'sr-fav' }, String(item.host || '?').replace(/^www\./, '').charAt(0).toUpperCase())
+    }
+
+    function HomeView({ onSearch, onImage, home, error, loading, onOpenWeather, usage, onOpenSort, focusTick, initialQuery }) {
+      const [query, setQuery] = useState(initialQuery)
       const submit = text => {
         const next = String(text ?? query).trim()
         if (next.length > 0) onSearch(next)
@@ -832,6 +945,7 @@ window.__ModuleLoader__.load({
       const weather = home?.weather
       const usageText = usage
         ? t('usageToday').replace('{n}', String(usage.today?.count ?? 0)).replace('{cost}', String(usage.today?.cost ?? 0))
+          .replace('{images}', String(usage.today?.imageCount ?? 0)).replace('{ai}', String(usage.today?.recognitionCount ?? 0))
         : ''
       return h('div', { className: 'csearch-home' },
         h('div', { className: 'csearch-header' },
@@ -841,7 +955,8 @@ window.__ModuleLoader__.load({
         h('div', { className: 'csearch-hero' },
           h('div', { className: 'csearch-logo' }, t('title')),
           h('div', { className: 'csearch-tagline' }, t('subtitle')),
-          h(SearchBar, { value: query, onChange: setQuery, onSubmit: submit, onImage, focusTick })),
+          h(Channels, { onSwitch: () => onImage(query) }),
+          h(SearchBar, { value: query, onChange: setQuery, onSubmit: submit, onImage: () => onImage(query, true), focusTick })),
         h('div', { className: 'csearch-home-meta' },
           usageText ? h('span', { className: 'csearch-muted' }, usageText) : null,
           h('button', { className: 'csearch-link-btn', onClick: onOpenSort }, t('sortPrefs'))),
@@ -920,7 +1035,7 @@ window.__ModuleLoader__.load({
                   }, '×'))))))
     }
 
-    function ResultsView({ data, query, onBack, onSearch, onImage, onRefresh, onRead, onOpenSort, focusTick, onFeedback, undoBanner, prefsOpen, prefsData, onTogglePrefs, onUndo, onDismissUndo }) {
+    function ResultsView({ data, query, filters, onBack, onSearch, onImage, onRefresh, onRead, onOpenSort, focusTick, onFeedback, undoBanner, prefsOpen, prefsData, onTogglePrefs, onUndo, onDismissUndo }) {
       const [value, setValue] = useState(query ?? '')
       const results = data?.results ?? []
       const totalCount = Number.isFinite(Number(data?.totalResults)) ? Number(data.totalResults) : results.length
@@ -929,12 +1044,16 @@ window.__ModuleLoader__.load({
       const cachedMinutes = data?.cached && data?.cachedAt
         ? Math.max(0, Math.round((Date.now() - Number(data.cachedAt)) / 60000))
         : null
+      const timeLabel = { news: 'newsTime', policy: 'policyTime', release: 'releaseTime', historical: 'fixedTime' }[data?.timeIntent]
+      const context = [
+        filters?.exact === '1' && t('literalSearch'),
+        data?.queryHint && t('extraTerm').replace('{term}', data.queryHint),
+        timeLabel && (data.timeIntent === 'historical' || data.weights?.freshness > 0) && t(timeLabel),
+      ].filter(Boolean).join('　·　')
       const scoreTitle = item => (item.scores
         ? '综合 ' + item.scores.total + ' · 标题 ' + item.scores.title + ' · 摘要 ' + item.scores.snippet
           + ' · 时效 ' + item.scores.freshness + ' · 质量 ' + item.scores.quality
         : undefined)
-      const siteIcon = host => h('span', { className: 'sr-fav' },
-        String(host || '?').replace(/^www\./, '').charAt(0).toUpperCase())
       const prettyPath = url => {
         try {
           const parsed = new URL(url)
@@ -944,9 +1063,10 @@ window.__ModuleLoader__.load({
       }
       const renderRow = (item, index) => h('div', { key: 'r' + index, className: 'sr-item' },
         h('div', { className: 'sr-meta' },
-          siteIcon(item.host),
+          h(SiteIcon, { item, key: item.siteIcon }),
           h('span', { className: 'sr-site' }, String(item.host || '').replace(/^www\./, '')),
           h('span', { className: 'sr-path' }, prettyPath(item.url)),
+          item.userPinned ? h('span', { className: 'sr-badge' }, t('pinned')) : null,
           item.badge
             ? h('span', { className: 'sr-badge' + (item.badge.type === 'warn' ? ' warn' : item.badge.type === 'authority' ? ' auth' : '') }, item.badge.text)
             : (item.official ? h('span', { className: 'sr-badge' }, '✓ ' + t('official')) : null),
@@ -963,8 +1083,8 @@ window.__ModuleLoader__.load({
                   h('button', {
                     type: 'button', className: 'sr-quick-btn', title: item.userPinned ? t('unpinOfficial') : t('pinOfficial'),
                     onClick: () => onFeedback(item.userPinned
-                      ? { action: 'unpin_official', query, domain: item.domain || item.host }
-                      : { action: 'pin_official', query, domain: item.domain || item.host }),
+                      ? { action: 'unpin_official', query, domain: item.host }
+                      : { action: 'pin_official', query, domain: item.host }),
                   }, item.userPinned ? t('unpinOfficial') : t('pinOfficial')),
                   h('button', {
                     type: 'button', className: 'sr-quick-btn', title: t('blockSite'),
@@ -976,6 +1096,7 @@ window.__ModuleLoader__.load({
       const tail = chartAfter ? results.slice(1) : results
       const seconds = Number.isFinite(Number(data?.elapsedMs)) ? (Number(data.elapsedMs) / 1000).toFixed(2) : ''
       return h('div', null,
+        h(SearchTools, { filters, onImages: () => onImage(value), onApply: next => onSearch(value.trim() || query, { filters: next }) }),
         h('div', { className: 'csearch-topbar' },
           h('button', { className: 'csearch-btn ghost icon', title: t('back'), onClick: onBack }, h(ArrowLeft, { size: 18 })),
           h(SearchBar, {
@@ -985,19 +1106,20 @@ window.__ModuleLoader__.load({
               const next = String(text ?? value).trim()
               if (next.length > 0) onSearch(next)
             },
-            onImage, compact: true, focusTick,
+            onImage: () => onImage(value, true), compact: true, focusTick,
           }),
           h('button', { className: 'csearch-btn ghost icon', title: t('sortPrefs'), onClick: onOpenSort }, h(SortIcon))),
         h('div', { className: 'sr-toolbar' },
           h('div', { className: 'sr-stats' },
             '找到 ' + totalCount + ' 条结果' + (seconds === '' ? '' : '，用时 ' + seconds + ' 秒')
-            + (data?.cached ? '（缓存）' : '')),
+            + (cachedMinutes !== null ? '（' + t('cachedAt').replace('{n}', String(cachedMinutes)) + '）' : '')),
           h('div', { className: 'sr-tools' },
             data?.cached
               ? h('button', { className: 'sr-tool-link', onClick: onRefresh }, t('refresh'))
               : null,
             h('button', { className: 'sr-tool-link' + (prefsOpen ? ' active' : ''), onClick: onTogglePrefs }, t('prefsManage')),
             h('button', { className: 'sr-tool-link', onClick: onOpenSort }, t('sortPrefs')))),
+        context ? h('div', { className: 'sr-context' }, context) : null,
         (data?.notices ?? []).map((notice, index) =>
           h('div', { key: 'n' + index, className: 'csearch-notice' }, notice.message)),
         undoBanner
@@ -1133,64 +1255,219 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M4 16.5l4.2-4.2a1.5 1.5 0 0 1 2.1 0l2.2 2.2 1.6-1.6a1.5 1.5 0 0 1 2.1 0L21 16.5', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }))
     }
 
-    function ImageView({ onBack, result, busy, error, onPick }) {
-      const [over, setOver] = useState(false)
-      const dropProps = {
-        className: 'img-drop' + (over ? ' over' : ''),
-        onClick: onPick,
-        onDragOver: event => { event.preventDefault(); setOver(true) },
-        onDragLeave: () => setOver(false),
-        onDrop: event => {
-          event.preventDefault()
-          setOver(false)
-          const file = event.dataTransfer?.files?.[0]
-          if (file !== undefined) onPick(file)
-        },
+    const imageTypes = 'image/png,image/jpeg,image/webp,image/gif'
+    async function readImageFile(file) {
+      if (file.size > 32 * 1024 * 1024) throw new Error('IMAGE_TOO_LARGE')
+      if (!imageTypes.split(',').includes(file.type) || !file.size) throw new Error('IMAGE_FORMAT')
+      if (typeof createImageBitmap === 'function') {
+        const bitmap = await createImageBitmap(file)
+        try {
+          const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
+          if (scale < 1 || file.size > 1024 * 1024) {
+            const canvas = document.createElement('canvas')
+            canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+            canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+            const context = canvas.getContext('2d')
+            if (context) {
+              context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+              return canvas.toDataURL('image/jpeg', 0.85)
+            }
+          }
+        } finally { bitmap.close() }
       }
-      return h('div', { className: 'csearch-imgpage' },
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => reject(new Error('IMAGE_FORMAT'))
+        reader.readAsDataURL(file)
+      })
+    }
+
+    function CropImage({ image, region, onChange, disabled }) {
+      const drag = useRef(null)
+      const [failed, setFailed] = useState(false)
+      const point = e => {
+        const bounds = e.currentTarget.getBoundingClientRect()
+        const clamp = n => Math.min(1, Math.max(0, n))
+        return { x: clamp((e.clientX - bounds.left) / bounds.width), y: clamp((e.clientY - bounds.top) / bounds.height) }
+      }
+      const move = e => {
+        const start = drag.current
+        if (start?.id !== e.pointerId) return
+        const { x, y } = point(e)
+        onChange(Math.abs(x - start.x) < 0.01 || Math.abs(y - start.y) < 0.01 ? null : {
+          x_min: Math.min(start.x, x), y_min: Math.min(start.y, y), x_max: Math.max(start.x, x), y_max: Math.max(start.y, y),
+        })
+      }
+      if (failed) return h('p', { role: 'alert' }, t('expired'))
+      return h('div', { className: 'csearch-crop' },
+        h('img', { src: image, alt: t('cropHint'), draggable: false, referrerPolicy: 'no-referrer', onError: () => setFailed(true),
+          onPointerDown: e => {
+            if (disabled || !e.isPrimary || e.button !== 0) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            drag.current = { id: e.pointerId, ...point(e) }
+          },
+          onPointerMove: move, onPointerUp: e => { move(e); drag.current = null },
+          onPointerCancel: () => { drag.current = null; onChange(null) },
+        }),
+        region ? h('span', { style: { left: region.x_min * 100 + '%', top: region.y_min * 100 + '%',
+          width: (region.x_max - region.x_min) * 100 + '%', height: (region.y_max - region.y_min) * 100 + '%' } }) : null)
+    }
+
+    function ResultImage({ item, large }) {
+      const [failed, setFailed] = useState(0)
+      const src = large && !failed ? item.imageUrl : item.thumbnailUrl
+      if (failed && (!large || item.imageUrl === item.thumbnailUrl || failed > 1)) return h('span', null, t('expired'))
+      return h('img', { src, alt: item.alt || item.title, loading: large ? 'eager' : 'lazy',
+        referrerPolicy: 'no-referrer', onError: () => setFailed(n => n + 1) })
+    }
+
+    function ImagePreview({ items, index, setIndex, onSimilar, busy }) {
+      const ref = useRef(null)
+      useEffect(() => {
+        const dialog = ref.current
+        dialog.showModal()
+        return () => dialog.close()
+      }, [])
+      const item = items[index]
+      const change = delta => setIndex((index + delta + items.length) % items.length)
+      return h('dialog', { ref, className: 'csearch-preview', 'aria-label': t('images'), onCancel: () => setIndex(-1),
+        onKeyDown: e => {
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); change(e.key === 'ArrowLeft' ? -1 : 1) }
+        } },
+        h('div', { className: 'csearch-row' },
+          h('button', { className: 'csearch-btn mini ghost', disabled: items.length < 2, onClick: () => change(-1) }, '← ' + t('previous')),
+          h('span', { 'aria-live': 'polite' }, (index + 1) + ' / ' + items.length),
+          h('button', { className: 'csearch-btn mini ghost', disabled: items.length < 2, onClick: () => change(1) }, t('next') + ' →'),
+          h('button', { className: 'csearch-btn mini ghost', onClick: () => setIndex(-1) }, t('close'))),
+        h('div', { className: 'csearch-large' }, h(ResultImage, { key: index, item, large: true })),
+        h('strong', null, item.title || item.siteName), h('p', null, item.snippet),
+        h('div', { className: 'csearch-row' },
+          h('a', { className: 'img-link', href: item.imageUrl, target: '_blank', rel: 'noreferrer' }, t('openImage')),
+          h('a', { className: 'img-link', href: item.pageUrl, target: '_blank', rel: 'noreferrer' }, t('openOriginal')),
+          h('button', { className: 'csearch-btn mini', disabled: busy, onClick: () => onSimilar(item.imageUrl, index) }, t('findSimilar'))))
+    }
+
+    function ImageResults({ result, onSimilar, busy }) {
+      const [index, setIndex] = useState(result.preview ?? -1)
+      const { images, pages } = result
+      return h('div', { className: 'img-result' },
+        h('div', { className: 'img-section-title', role: 'status' }, images.length
+          ? t(result.type === 'image_to_image' ? 'similar' : 'images') + ' · ' + images.length : t('imageNoResult')),
+        h('div', { className: 'img-grid' }, images.map((item, i) =>
+          h('button', { key: item.imageUrl, className: 'img-card', onClick: () => setIndex(i) },
+            h('div', { className: 'img-thumb' }, h(ResultImage, { item })),
+            h('div', { className: 'img-cap' }, item.title || item.siteName || new URL(item.pageUrl).hostname)))),
+        pages.length ? h('div', { className: 'img-section' }, h('div', { className: 'img-section-title' }, t('pages')),
+          h('div', { className: 'img-pages' }, pages.map(page =>
+            h('a', { key: page.url, className: 'img-page', href: page.url, target: '_blank', rel: 'noreferrer' },
+              h('div', { className: 'img-page-title' }, page.title || page.url),
+              h('div', { className: 'img-page-host' }, new URL(page.url).hostname))))) : null,
+        index >= 0 ? h(ImagePreview, { items: images, index, setIndex, onSimilar, busy }) : null)
+    }
+
+    function ImageView({ start, onBack, onWeb }) {
+      const [text, setText] = useState(start.text)
+      const [image, setImage] = useState('')
+      const [region, setRegion] = useState(null)
+      const [result, setResult] = useState(null)
+      const [recognition, setRecognition] = useState('')
+      const [status, setStatus] = useState('')
+      const busy = !!status
+      const [trail, setTrail] = useState([])
+      const requestId = useRef(0)
+      const [error, setError] = useState('')
+      const [over, setOver] = useState(false)
+      const picker = useRef(null)
+      const started = useRef(false)
+      const local = image.startsWith('data:')
+      const changed = result && (result.text !== text.trim() || result.region !== region)
+      const replaceImage = next => {
+        setImage(next); setRegion(null); setRecognition(''); setResult(null); setError('')
+      }
+      const selectFile = async file => {
+        if (!file || busy) return
+        setStatus('preparing'); setError('')
+        try { replaceImage(await readImageFile(file)); setTrail([]) }
+        catch (e) { setError(t(e.message === 'IMAGE_TOO_LARGE' ? 'imageTooLarge' : 'imageTypeError')) }
+        finally { setStatus('') }
+      }
+      const run = async payload => {
+        if (busy) return
+        const id = ++requestId.current
+        setStatus(payload.mode === 'recognize' ? 'recognizing' : 'searching'); setError('')
+        if (payload.mode !== 'recognize') setResult(null)
+        else setRecognition('')
+        try {
+          const data = await getJson('/dsh-clean-search/api/image-search', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+          })
+          if (id !== requestId.current) return
+          if (payload.mode === 'recognize') setRecognition(data.recognition)
+          else setResult({ ...data, text: payload.query || '', region: payload.region ?? null })
+        } catch (e) {
+          if (id !== requestId.current) return
+          const key = { NO_DEEPSEEK_KEY: 'keyError', INVALID_DEEPSEEK_KEY: 'keyError', INSUFFICIENT_BALANCE: 'balanceError',
+            RATE_LIMITED: 'rateError', CONTENT_RISK: 'riskError', IMAGE_SEARCH_TIMEOUT: 'imageTimeout',
+            IMAGE_FORMAT: 'imageTypeError', IMAGE_TOO_LARGE: 'imageTooLarge', BODY_TOO_LARGE: 'imageTooLarge' }[e.message]
+          setError(t(key || 'imageFailed'))
+        } finally { if (id === requestId.current) setStatus('') }
+      }
+      const back = () => {
+        const last = trail.at(-1)
+        if (!last) return onBack(text)
+        ++requestId.current
+        setTrail(trail.slice(0, -1)); setStatus(''); setError('')
+        setImage(last.image); setRegion(last.region); setText(last.text)
+        setRecognition(last.recognition); setResult(last.result)
+      }
+      useEffect(() => {
+        if (started.current) return
+        started.current = true
+        if (start.file) void selectFile(start.file)
+        else if (start.text) void run({ query: start.text })
+      }, [])
+      const submit = event => {
+        event.preventDefault()
+        if (text.trim() || image) void run({ query: text.trim(), image: image || undefined, region: region || undefined })
+      }
+      const choose = () => picker.current?.click()
+      return h('div', { className: 'csearch-imgpage',
+        onDragOver: e => { e.preventDefault(); setOver(true) }, onDragLeave: () => setOver(false),
+        onDrop: e => { e.preventDefault(); setOver(false); void selectFile(e.dataTransfer.files?.[0]) } },
+        h('input', { type: 'file', ref: picker, hidden: true, accept: imageTypes,
+          onChange: e => { void selectFile(e.target.files?.[0]); e.target.value = '' } }),
+        h(Channels, { images: true, onSwitch: () => onWeb(text.trim()) },
+          trail.length ? h('button', { className: 'csearch-btn mini ghost', disabled: status === 'preparing', onClick: back }, t('previousImages')) : null),
         h('div', { className: 'csearch-topbar' },
-          h('button', { className: 'csearch-btn ghost icon', title: t('back'), onClick: onBack }, h(ArrowLeft, { size: 18 })),
-          h('div', { className: 'img-title' }, t('imageTitle')),
-          h('button', { className: 'csearch-btn mini', style: { marginLeft: 'auto' }, onClick: () => onPick() }, t('chooseImage'))),
-        error ? h('div', { className: 'csearch-error' }, error) : null,
-        busy ? h('div', { className: 'csearch-loading' }, t('loading')) : null,
-        result === null
-          ? h('div', dropProps,
-              h('div', { className: 'img-drop-icon' }, h(ImageIcon, { size: 44 })),
-              h('div', { className: 'img-drop-title' }, t('imageHint')),
-              h('div', { className: 'img-drop-hint' }, t('imageDropHint')))
-          : h('div', { className: 'img-result' },
-              result.recognition
-                ? h('div', { className: 'img-section img-recognition' },
-                    h('div', { className: 'img-section-title' }, t('recognition')),
-                    renderMarkdownLite(result.recognition))
-                : null,
-              result.images?.length
-                ? h('div', { className: 'img-section' },
-                    h('div', { className: 'img-section-title' }, t('similar')),
-                    h('div', { className: 'img-grid' }, result.images.map((image, index) =>
-                      h('a', { key: index, className: 'img-card', href: image.pageUrl || image.imageUrl, target: '_blank', rel: 'noreferrer' },
-                        h('div', { className: 'img-thumb' },
-                          h('img', { src: image.imageUrl, alt: image.title || '', loading: 'lazy', onError: event => { event.currentTarget.style.display = 'none' } })),
-                        h('div', { className: 'img-cap' }, image.title || image.pageUrl)))))
-                : null,
-              result.pages?.length
-                ? h('div', { className: 'img-section' },
-                    h('div', { className: 'img-section-title' }, t('pages')),
-                    h('div', { className: 'img-pages' }, result.pages.map((page, index) =>
-                      h('a', { key: index, className: 'img-page', href: page.url, target: '_blank', rel: 'noreferrer' },
-                        h('div', { className: 'img-page-title' }, page.title || page.url),
-                        h('div', { className: 'img-page-host' }, (() => { try { return new URL(page.url).hostname } catch { return '' } })())))))
-                : null,
-              result.deepseekError === 'NO_IMAGE_RESULTS'
-                ? h('div', { className: 'img-note' }, t('imageNoResult'))
-                : (result.deepseekError ? h('div', { className: 'img-note' }, t('deepseekFailed') + '（' + result.deepseekError + '）') : null),
-              result.links?.length
-                ? h('div', { className: 'img-section' },
-                    h('div', { className: 'img-section-title' }, t('links')),
-                    h('div', { className: 'img-links' }, result.links.map(link =>
-                      h('a', { key: link.id, className: 'img-link', href: link.url, target: '_blank', rel: 'noreferrer' }, link.name))))
-                : null))
+          h('button', { className: 'csearch-btn ghost icon', title: t('back'), disabled: status === 'preparing', onClick: back }, h(ArrowLeft, { size: 18 })),
+          h('form', { className: 'csearch-search compact', onSubmit: submit },
+            h('input', { className: 'csearch-input', value: text, autoFocus: !start.file, maxLength: 10000, disabled: busy,
+              placeholder: t(image ? 'refine' : 'imagePrompt'), 'aria-label': t('imagePrompt'), onChange: e => setText(e.target.value) }),
+            h('button', { type: 'button', className: 'csearch-btn ghost icon', title: t('chooseImage'), disabled: busy, onClick: choose }, h(CameraIcon, { size: 16 })),
+            h('button', { type: 'submit', className: 'csearch-btn mini', disabled: busy || (!text.trim() && !image) }, t('findImages')))),
+        image ? h('div', { className: 'csearch-stage' },
+          h(CropImage, { key: image.slice(-100), image, region, disabled: busy, onChange: setRegion }),
+          h('p', null, t('cropHint')),
+          h('div', { className: 'csearch-row' },
+            region ? h('button', { className: 'csearch-btn mini ghost', disabled: busy, onClick: () => setRegion(null) }, t('clearRegion')) : null,
+            h('button', { className: 'csearch-btn mini ghost', disabled: busy, onClick: () => replaceImage('') }, t('removeImage')),
+            local ? h('button', { className: 'csearch-btn mini ghost', disabled: busy, onClick: () => run({ mode: 'recognize', image }) }, t('recognize')) : null),
+          local ? h('div', { className: 'img-note' }, t('aiCost')) : null)
+          : !result && !busy ? h('button', { className: 'img-drop' + (over ? ' over' : ''), onClick: choose },
+            h('div', { className: 'img-drop-icon' }, h(ImageIcon, { size: 44 })),
+            h('div', { className: 'img-drop-title' }, t('imageHint')),
+            h('div', { className: 'img-drop-hint' }, t('imageDropHint'))) : null,
+        error ? h('div', { className: 'csearch-error', role: 'alert' }, error) : null,
+        busy ? h('div', { className: 'csearch-loading', role: 'status' }, t(status)) : null,
+        changed ? h('div', { className: 'csearch-notice', role: 'status' }, t('changed')) : null,
+        recognition ? h('div', { className: 'img-section img-recognition' },
+          h('div', { className: 'img-section-title' }, t('recognition')), renderMarkdownLite(recognition)) : null,
+        result ? h(ImageResults, { key: trail.length, result, busy, onSimilar: (url, preview) => {
+          // 只在当前图片频道中保留最近六层，返回不重复计费。
+          setTrail([...trail.slice(-5), { text, image, region, recognition, result: { ...result, preview } }])
+          replaceImage(url); setText(''); void run({ image: url })
+        } }) : null)
     }
 
     function CleanSearchPage() {
@@ -1212,18 +1489,20 @@ window.__ModuleLoader__.load({
       const [results, setResults] = useState(null)
       const [resultsLoading, setResultsLoading] = useState(false)
       const [resultsError, setResultsError] = useState('')
-      const [imageResult, setImageResult] = useState(null)
-      const [imageBusy, setImageBusy] = useState(false)
-      const [imageError, setImageError] = useState('')
+      const [imageStart, setImageStart] = useState(null)
+      const [homeQuery, setHomeQuery] = useState('')
+      const [filters, setFilters] = useState({})
+      const pendingImage = useRef(null)
       const imageRef = useRef(null)
       const [undoBanner, setUndoBanner] = useState(null)
       const [prefsOpen, setPrefsOpen] = useState(false)
       const [prefsData, setPrefsData] = useState({ pinnedOfficials: {}, blockedDomains: [] })
-      const undoTimerRef = useRef(null)
-
-      useEffect(() => () => {
-        if (undoTimerRef.current !== null) { clearTimeout(undoTimerRef.current); undoTimerRef.current = null }
-      }, [])
+      // 重搜期间结果页尚不可见，不消耗用户撤销的时间。
+      useEffect(() => {
+        if (!undoBanner || view !== 'results' || resultsLoading || resultsError) return
+        const timer = setTimeout(() => setUndoBanner(null), 5500)
+        return () => clearTimeout(timer)
+      }, [undoBanner, view, resultsLoading, resultsError])
 
       useEffect(() => {
         let alive = true
@@ -1236,12 +1515,13 @@ window.__ModuleLoader__.load({
       }, [city])
 
       useEffect(() => {
+        if (view !== 'home') return
         let alive = true
         getJson('/dsh-clean-search/api/usage')
           .then(data => { if (alive) setUsage(data) })
           .catch(() => { /* 用量统计失败不影响首页 */ })
         return () => { alive = false }
-      }, [])
+      }, [view])
 
       useEffect(() => {
         const onKey = event => {
@@ -1260,12 +1540,17 @@ window.__ModuleLoader__.load({
       const runSearch = useCallback(async (text, options = {}) => {
         const seq = ++seqRef.current
         const active = options.sliders ?? sliders
+        const selected = options.filters ?? filters
+        setFilters(selected)
         setView('results')
         setQuery(text)
         setResultsLoading(true)
         setResultsError('')
         try {
           const params = new URLSearchParams({ q: text })
+          for (const key of ['site', 'excludeSite', 'lang', 'after', 'before', 'exact']) {
+            if (selected[key]) params.set(key, selected[key])
+          }
           if (options.fresh) params.set('fresh', '1')
           params.set('rel', String(active.rel))
           params.set('freshW', String(active.fresh))
@@ -1280,11 +1565,7 @@ window.__ModuleLoader__.load({
         } finally {
           if (seq === seqRef.current) setResultsLoading(false)
         }
-      }, [sliders])
-
-      const clearUndoTimer = useCallback(() => {
-        if (undoTimerRef.current !== null) { clearTimeout(undoTimerRef.current); undoTimerRef.current = null }
-      }, [])
+      }, [sliders, filters])
 
       const refreshPrefsSnapshot = useCallback(async () => {
         try {
@@ -1309,7 +1590,6 @@ window.__ModuleLoader__.load({
           } else {
             void refreshPrefsSnapshot()
           }
-          clearUndoTimer()
           if (options.isUndo === true) {
             setUndoBanner(null)
           } else {
@@ -1336,15 +1616,12 @@ window.__ModuleLoader__.load({
               }
             }
             setUndoBanner(banner)
-            if (banner !== null) {
-              undoTimerRef.current = setTimeout(() => { undoTimerRef.current = null; setUndoBanner(null) }, 5500)
-            }
           }
           await runSearch(query)
         } catch (error) {
           setResultsError(error instanceof Error ? error.message : String(error))
         }
-      }, [runSearch, query, clearUndoTimer, refreshPrefsSnapshot])
+      }, [runSearch, query, refreshPrefsSnapshot])
 
       const handleUndo = useCallback(() => {
         if (undoBanner === null || undoBanner === undefined) return
@@ -1353,7 +1630,7 @@ window.__ModuleLoader__.load({
         void handleUserFeedback(undoPayload, { isUndo: true })
       }, [undoBanner, handleUserFeedback])
 
-      const dismissUndo = useCallback(() => { clearUndoTimer(); setUndoBanner(null) }, [clearUndoTimer])
+      const dismissUndo = useCallback(() => setUndoBanner(null), [])
 
       const togglePrefs = useCallback(() => {
         if (!prefsOpen) void refreshPrefsSnapshot()
@@ -1366,63 +1643,16 @@ window.__ModuleLoader__.load({
         if (view === 'results') void runSearch(query, { sliders: next })
       }, [runSearch, query, view])
 
-      const uploadFile = useCallback(async (file) => {
-        if (file === undefined) return
-        setView('image')
-        setImageBusy(true)
-        setImageError('')
-        setImageResult(null)
-        try {
-          const readFileAsDataUrl = async () => new Promise((resolve, reject) => {
-            const reader = new FileReader()
-            reader.onload = () => resolve(String(reader.result))
-            reader.onerror = () => reject(new Error('读取图片失败'))
-            reader.readAsDataURL(file)
-          })
-          // 大图先压到长边 1600 / JPEG 0.85，减少上传与模型处理时间（避免图搜超时）
-          const compress = async () => {
-            try {
-              if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return undefined
-              const bitmap = await createImageBitmap(file)
-              const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
-              if (scale === 1 && file.size <= 1024 * 1024) {
-                if (typeof bitmap.close === 'function') bitmap.close()
-                return undefined
-              }
-              const canvas = document.createElement('canvas')
-              canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-              canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-              const context = canvas.getContext('2d')
-              if (!context) return undefined
-              context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-              if (typeof bitmap.close === 'function') bitmap.close()
-              return canvas.toDataURL('image/jpeg', 0.85)
-            } catch { return undefined }
-          }
-          const dataUrl = (await compress()) ?? await readFileAsDataUrl()
-          const body = await getJson('/dsh-clean-search/api/image-search', {
-            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ image: dataUrl }),
-          })
-          setImageResult(body)
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          setImageError(/aborted due to timeout|TimeoutError/i.test(message) ? t('imageTimeout') : message)
-        } finally {
-          setImageBusy(false)
-        }
-      }, [])
-
-      const pickImage = useCallback((file) => {
-        if (file instanceof Blob) {
-          setView('image')
-          if (file.size > 6 * 1024 * 1024) { setImageError(t('imageTooLarge')); return }
-          if (typeof file.type === 'string' && file.type !== '' && !file.type.startsWith('image/')) { setImageError(t('imageTypeError')); return }
-          void uploadFile(file)
-          return
-        }
-        setView('image')
-        imageRef.current?.click?.()
-      }, [uploadFile])
+      const openImages = (text, choose) => {
+        const start = { from: view, text: text.trim() }
+        if (choose) {
+          pendingImage.current = start
+          imageRef.current?.click()
+        } else { setImageStart(start); setView('image') }
+      }
+      const goHome = (text = '') => {
+        setUndoBanner(null); setFilters({}); setHomeQuery(text); setView('home')
+      }
 
       const saveCity = useCallback((next) => {
         const value = String(next ?? '').trim()
@@ -1438,7 +1668,8 @@ window.__ModuleLoader__.load({
             ? h(HomeView, {
                 home, loading: homeLoading, error: homeError,
                 onSearch: runSearch,
-                onImage: pickImage,
+                initialQuery: homeQuery,
+                onImage: openImages,
                 onOpenWeather: () => setWeatherOpen(true),
                 usage,
                 onOpenSort: () => setSortOpen(true),
@@ -1449,20 +1680,21 @@ window.__ModuleLoader__.load({
             ? (resultsLoading
                 ? h('div', null,
                     h('div', { className: 'csearch-topbar' },
-                      h('button', { className: 'csearch-btn ghost icon', onClick: () => setView('home') }, h(ArrowLeft, { size: 18 }))),
+                      h('button', { className: 'csearch-btn ghost icon', onClick: () => goHome() }, h(ArrowLeft, { size: 18 }))),
                     h('div', { className: 'csearch-loading' }, t('loading')))
                 : resultsError
                   ? h('div', null,
                       h('div', { className: 'csearch-topbar' },
-                        h('button', { className: 'csearch-btn ghost icon', onClick: () => setView('home') }, h(ArrowLeft, { size: 18 })),
+                        h('button', { className: 'csearch-btn ghost icon', onClick: () => goHome(query) }, h(ArrowLeft, { size: 18 })),
                         h('button', { className: 'csearch-btn mini', onClick: () => runSearch(query) }, t('retry'))),
                       h('div', { className: 'csearch-error' }, resultsError))
                   : h(ResultsView, {
                       data: results,
                       query,
-                      onBack: () => setView('home'),
+                      filters,
+                      onBack: () => goHome(),
                       onSearch: runSearch,
-                      onImage: pickImage,
+                      onImage: openImages,
                       onRefresh: () => runSearch(query, { fresh: true }),
                       onRead: url => setReaderUrl(url),
                       onOpenSort: () => setSortOpen(true),
@@ -1477,14 +1709,25 @@ window.__ModuleLoader__.load({
                     }))
             : null,
           view === 'image'
-            ? h(ImageView, { onBack: () => setView('home'), result: imageResult, busy: imageBusy, error: imageError, onPick: pickImage })
+            ? h(ImageView, { start: imageStart,
+                onBack: text => {
+                  setImageStart(null)
+                  if (imageStart.from === 'results') setView('results')
+                  else goHome(text)
+                },
+                onWeb: text => {
+                  setImageStart(null)
+                  if (!text) goHome()
+                  else if (imageStart.from === 'results' && text === query) setView('results')
+                  else void runSearch(text)
+                } })
             : null,
           h('input', {
-            ref: imageRef, type: 'file', accept: 'image/*', style: { display: 'none' },
+            ref: imageRef, type: 'file', accept: imageTypes, hidden: true,
             onChange: event => {
               const file = event.target.files?.[0]
               event.target.value = ''
-              void uploadFile(file)
+              if (file) { setImageStart({ ...pendingImage.current, file }); setView('image') }
             },
           }),
           weatherOpen
@@ -1512,7 +1755,7 @@ window.__ModuleLoader__.load({
           ctx.effect(() => ctx.locale.register(NS, { zh: ZHDICT, en: ENDICT }), 'clean-search: dictionaries')
           t = ctx.locale.bind(NS)
         } catch (error) {
-          console.warn('[dsh-clean-search] locale unavailable', error)
+          console.warn('[@perfectnym/dsh-clean-search] locale unavailable', error)
         }
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main', key: 'clean-search', locale: NS, inject: () => ({ t }),

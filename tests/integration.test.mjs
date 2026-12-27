@@ -67,6 +67,127 @@ function jsonResponse(value) {
   return new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } })
 }
 
+test('DSH 清单、客户端加载标识、补丁名称和语言文件一致，图片模块随包分发', async () => {
+  const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8')
+  const pkg = JSON.parse(await read('package.json'))
+  const client = await read(pkg.exports['./client'])
+  const patch = await read(pkg.dsh.bundle.patch)
+  assert.equal(pkg.name, '@perfectnym/dsh-clean-search')
+  assert.equal(client.match(/__ModuleLoader__\.load\(\{\s*id: '([^']+)'/)?.[1], pkg.name)
+  assert.equal(patch.match(/^\s*name: '([^']+)'/m)?.[1], pkg.name)
+  assert.match(patch, /- id: clean-search\s/)
+  assert.ok(client.includes("key: 'clean-search'") && client.includes("'dsh-clean-search:history'"))
+  assert.ok(pkg.files.includes('image-search.js'))
+  assert.ok(pkg.files.includes('query-signals.js'))
+  assert.equal(pkg.version, (await invoke(makeHarness(), 'status')).body.version)
+  for (const lang of ['zh', 'en']) assert.ok(JSON.parse(await read(`locale/${lang}.json`)).meta.description)
+})
+
+test('网页筛选：原始问题、操作符、站点复核、图标、缓存隔离与重排复用', async () => {
+  const routes = makeHarness()
+  const calls = []
+  const query = { q: '12306', site: 'example.net', excludeSite: 'ad.example.net', exact: '1',
+    after: '2026-01-01', before: '2026-12-31', lang: 'zh' }
+  const icon = 'https://static.example.net/favicon.png'
+  await withFetch(searchFetch([
+    { title: '12306 车票', url: 'https://rail.example.net/tickets', site_icon: icon },
+    { title: '12306 广告', url: 'https://a.ad.example.net/' },
+    { title: '12306 假站', url: 'https://notexample.net/' },
+  ], body => calls.push(body)), async () => {
+    const first = await invoke(routes, 'search', { query })
+    assert.equal(first.status, 200)
+    assert.equal(calls[0].type, 'text')
+    assert.equal(calls[0].ori_question, '12306')
+    assert.equal(calls[0].query, '"12306" site:example.net -site:ad.example.net lang:zh after:2026-01-01 before:2026-12-31')
+    assert.equal(first.body.special, null)
+    assert.deepEqual(first.body.results.map(row => row.url), ['https://rail.example.net/tickets'])
+    assert.equal(first.body.results[0].siteIcon, icon)
+    assert.equal((await invoke(routes, 'search', { query: { ...query, rel: 0.1 } })).body.cacheHit, true)
+    for (const change of [{ lang: 'en' }, { q: '12 306' }, { exact: '0' }]) {
+      assert.equal((await invoke(routes, 'search', { query: { ...query, ...change } })).body.cacheHit, false)
+    }
+    assert.equal(calls.length, 4)
+  })
+})
+
+test('网页检索：自动补官网仍传 ori_question，空结果与缓存不增加预估费用', async () => {
+  const routes = makeHarness()
+  const calls = []
+  const before = (await invoke(routes, 'usage')).body.today.cost
+  await withFetch(searchFetch([], body => calls.push(body)), async () => {
+    const query = { q: '知乎' }
+    const first = await invoke(routes, 'search', { query: { ...query, fresh: '1' } })
+    assert.equal(first.status, 200)
+    assert.equal(calls[0].query, '知乎 官网')
+    assert.equal(calls[0].ori_question, '知乎')
+    assert.equal((await invoke(routes, 'search', { query })).body.cacheHit, true)
+    assert.equal(calls.length, 1)
+  })
+  assert.equal((await invoke(routes, 'usage')).body.today.cost, before)
+})
+
+test('网页筛选：域名注入、错误语言和无效日期在检索前拦截', async () => {
+  const routes = makeHarness()
+  for (const [params, code] of [
+    [{ site: 'a.com -site:b.com' }, 'BAD_SITE'], [{ excludeSite: 'https://a.com' }, 'BAD_SITE'],
+    [{ lang: 'zh en' }, 'BAD_LANGUAGE'], [{ after: '2026-02-29' }, 'BAD_DATE'],
+    [{ after: '2026-12-01', before: '2026-01-01' }, 'BAD_DATE'],
+  ]) {
+    const res = await invoke(routes, 'search', { query: { q: 'test', ...params } })
+    assert.equal(res.status, 400)
+    assert.equal(res.body.error, code)
+  }
+})
+
+test('图片路由：继承屏蔽、区分搜索和识图费用，用量日志不含图片、描述、签名或密钥', async () => {
+  const routes = makeHarness()
+  const post = body => invoke(routes, 'image-search', { method: 'POST', body })
+  const image = 'data:image/jpeg;base64,/9j/2Q=='
+  const region = { x_min: 0.2, x_max: 0.6, y_min: 0, y_max: 1 }
+  const before = (await invoke(routes, 'usage')).body.today
+  const calls = []
+  const block = await invoke(routes, 'feedback', { method: 'POST', body: { action: 'block_domain', domain: 'block-pictures.net' } })
+  assert.equal(block.status, 200)
+  await withFetch(async (url, opts) => {
+    const body = JSON.parse(opts.body)
+    calls.push(body)
+    if (url.endsWith('/messages')) return jsonResponse({ content: [{ type: 'text', text: '识图私密结果' }] })
+    return jsonResponse({ type: body.type, results: body.image ? [
+      { url: 'https://a.block-pictures.net/', image: { url: 'https://cdn.example.org/a' } },
+      { url: 'https://page.example.org/', image: { url: 'https://cdn.example.org/b?sig=privateSig' } },
+    ] : [] })
+  }, async () => {
+    const match = await post({ query: '搜图私密条件', image, region })
+    assert.equal(match.status, 200)
+    assert.deepEqual(match.body.images.map(row => row.pageUrl), ['https://page.example.org/'])
+    assert.equal(match.body.billable, true)
+    assert.deepEqual(calls[0].image, { base64: '/9j/2Q==', region })
+    assert.equal((await post({ query: '搜图私密条件' })).body.billable, false)
+    assert.equal((await post({ mode: 'recognize', image })).body.recognition, '识图私密结果')
+    assert.equal(calls.length, 3)
+    assert.equal(calls[2].tools, undefined)
+  })
+  const stats = (await invoke(routes, 'usage')).body.today
+  assert.equal(stats.count - before.count, 2)
+  assert.equal(stats.imageCount - before.imageCount, 2)
+  assert.equal(stats.recognitionCount - before.recognitionCount, 1)
+  assert.equal(Math.round((stats.cost - before.cost) * 1000), 5)
+  const log = await readFile(join(root, 'clean-search', 'search-usage.jsonl'), 'utf8')
+  assert.doesNotMatch(log, /私密|privateSig|sk-test|9j\/2Q/)
+  await invoke(routes, 'feedback', { method: 'POST', body: { action: 'unblock_domain', domain: 'block-pictures.net' } })
+})
+
+test('图片路由：拒绝非 POST、错误 JSON、无效选区；上游报错不泄露请求内容', async () => {
+  const routes = makeHarness()
+  const post = body => invoke(routes, 'image-search', { method: 'POST', body })
+  assert.equal((await invoke(routes, 'image-search')).status, 405)
+  for (const body of ['{', 'null', '[]']) assert.equal((await post(body)).body.error, 'BAD_JSON')
+  assert.equal((await post({ query: 'a', region: {} })).body.error, 'BAD_REGION')
+  await withFetch(async () => new Response('private', { status: 429 }), async () => {
+    assert.deepEqual(await post({ query: 'a' }), { status: 429, body: { error: 'RATE_LIMITED' } })
+  })
+})
+
 /** 同时处理 smartbox（返回失败 → 不识别股票）与 DeepSeek Search API 的 mock fetch。 */
 function searchFetch(results, onSearchBody) {
   return async (url, options = {}) => {
@@ -105,12 +226,192 @@ async function searchSnapshot(routes, query, results) {
   return payload
 }
 
+// 同一组冻结候选跑真实搜索路由；不用本机历史或在线凭据。
+for (const [q, expected, candidates] of [
+  ['苹果怎么保存', 'food.example.org', [
+    ['food.example.org', '苹果储存指南：冷藏与保鲜', 2.8], ['apple.com', 'Apple 中国', 0.2],
+  ]],
+  ['小米粥怎么煮', 'cook.example.net', [
+    ['cook.example.net', '小米粥的做法和水米比例', 2.9],
+  ]],
+  ['DeepSeek API 报错 429', 'api-docs.deepseek.com', [
+    ['deepseek.com', 'DeepSeek 首页', 0.2], ['api-docs.deepseek.com', 'DeepSeek API 429 错误码与限流处理', 3],
+  ]],
+  ['上海公积金异地提取流程', 'service.example.org', [
+    ['news.example.net', '住房金融动态', 2.1], ['service.example.org', '上海住房公积金：异地提取办理流程', 2.1],
+  ]],
+  ['路由器散热评测', 'lab.example.net', [
+    ['people.com.cn', '城镇基础设施建设动态', 0.1], ['lab.example.net', '路由器散热性能实测', 2.9],
+  ]],
+  ['pytorch 官网', 'pytorch.org', [
+    ['pytorch.unrelated.net', 'pytorch 官网入口', 2.9], ['pytorch.org', 'PyTorch', 2.6],
+  ]],
+  ['nginx 502 报错', 'guide.example.net', [
+    ['docs.unknown.net', '云服务产品介绍', 0.1], ['guide.example.net', 'nginx 502 报错怎么排查', 2.9],
+  ]],
+  ['深圳周末徒步路线', 'walk.example.org', [
+    ['old.example.net', '深圳周末徒步路线合集', 0.3, 2], ['walk.example.org', '深圳周末徒步路线实测', 2.9, 0],
+  ]],
+  ['日亚官网', 'amazon.co.jp', [['blog.example.org', '日亚海淘经验', 2.6]]],
+  ['Python 安装包下载', 'python.org', [
+    ['onlinedown.net', 'Python 安装包下载最新版', 2.9], ['python.org', 'Python 安装包下载', 2.7],
+  ]],
+]) {
+  test('质量回放 / 首条：' + q, async () => {
+    const rows = candidates.map(([host, title, rerank_score, authority = 0]) => ({ title, url: `https://${host}/`, rerank_score, authority }))
+    const out = await searchSnapshot(makeHarness(), q, rows)
+    assert.equal(out.results[0]?.host, expected)
+  })
+}
+
+test('质量回放 / 问题不加官网、不查股价；品牌导航不重复拼接官网', async () => {
+  const routes = makeHarness()
+  const calls = [], requests = []
+  const mock = searchFetch([], body => calls.push(body.query))
+  await withFetch(async (url, opts) => { requests.push(String(url)); return mock(url, opts) }, async () => {
+    for (const q of ['苹果怎么保存', '小米粥怎么煮', 'DeepSeek API 报错 429', '知乎官网']) {
+      await invoke(routes, 'search', { query: { q, fresh: '1' } })
+    }
+  })
+  assert.deepEqual(calls, ['苹果怎么保存', '小米粥怎么煮', 'DeepSeek API 报错 429', '知乎官网'])
+  assert.equal(requests.length, 4)
+})
+
+test('质量回放 / 相似 URL 优先无推广参数的版本，不误删有意义参数', async () => {
+  const links = ['?id=1&gclid=ad', '?id=1', '?id=1&bd_vid=x', '?id=2']
+  const out = await searchSnapshot(makeHarness(), '试题解析', links.map(suffix => ({
+    title: '试题解析', url: 'https://test.example.org/p' + suffix, rerank_score: 2,
+  })))
+  assert.deepEqual(out.results.map(row => new URL(row.url).search), ['?id=1', '?id=2'])
+  assert.equal(out.totalResults, 2)
+})
+
+test('质量回放 / 英文单词边界影响缓存，而大小写与连续空格不影响', async () => {
+  const routes = makeHarness()
+  const hits = []
+  for (const q of ['now here', 'NOW   HERE', 'nowhere']) {
+    hits.push((await searchSnapshot(routes, q, [])).cacheHit)
+  }
+  assert.deepEqual(hits, [false, true, false])
+})
+
+test('质量回放 / 同名短标题不是搬运证据', async () => {
+  const rows = ['library.example.net', 'archive.example.org'].map(host => ({ title: '查阅指南', url: `https://${host}/` }))
+  assert.equal((await searchSnapshot(makeHarness(), '查阅指南', rows)).results.length, 2)
+})
+
+test('质量回放 / 已召回的手动置顶优先于默认品牌主页', async () => {
+  const routes = makeHarness()
+  const q = '华为官网'
+  await pinOfficial(routes, q, 'chosen.example.org')
+  const out = await searchSnapshot(routes, q, [
+    { title: '华为官网', url: 'https://huawei.com/', rerank_score: 3 },
+    { title: '指定入口', url: 'https://chosen.example.org/help', rerank_score: 1 },
+  ])
+  assert.equal(out.results[0].url, 'https://chosen.example.org/help')
+  assert.equal(out.results[0].userPinned, true)
+})
+
+// 两条固定候选，日期相对于同一个测试时钟。首条故意放干扰项。
+for (const [q, distractor, expected, ages = [null, null]] of [
+  ['公积金异地提取', '公积金异地贷款', '住房公积金跨省支取'],
+  ['上海社保缴费', '上海社保查询', '上海社会保险缴费'],
+  ['医保报销比例', '医保报销材料', '医疗保险报销比例'],
+  ['SSD 寿命检测', 'SSD 寿命排名', '固态硬盘寿命检测'],
+  ['大语言模型推理加速', '大语言模型训练', 'LLM 推理加速'],
+  ['杭州交通最新消息', '杭州交通最新消息：上月通报', '杭州交通最新消息：今日通报', [30, 0.1]],
+  ['深圳落户政策', '深圳落户政策 旧规', '深圳落户政策 新规', [400, 15]],
+  ['Blender 最新版本', 'Blender 最新版本 旧版', 'Blender 最新版本 新版', [150, 1]],
+  ['2020年购房政策', '2020年购房政策 后续评论', '2020年购房政策 原文', [2, 2222]],
+  ['Python 3.8 发布说明', 'Python 3.8 发布说明 转载', 'Python 3.8 发布说明 原文', [3, 2500]],
+]) {
+  test('扩词时效回放 / ' + q, async () => {
+    const now = Date.now()
+    const dated = ages[0] !== null
+    const historical = dated && ages[1] > ages[0]
+    const results = [distractor, expected].map((title, i) => ({
+      title, url: `https://case.example.org/${i}`,
+      rerank_score: dated && !historical ? [2.9, 2.0][i] : [2.2, 2.6][i],
+      date: dated ? new Date(now - ages[i] * 86400000).toISOString() : null,
+    }))
+    const out = await searchSnapshot(makeHarness(), q, results)
+    assert.equal(out.results[0]?.title, expected)
+  })
+}
+
+test('扩词：单次提交最多补一个全称，保留原问题，筛选或排除词不改写', async () => {
+  const routes = makeHarness(), calls = []
+  const q = 'K8s 部署 LLM 模型'
+  await withFetch(searchFetch([{ title: 'Kubernetes 集群', url: 'https://example.net/k' }], body => calls.push(body)), async () => {
+    const first = (await invoke(routes, 'search', { query: { q } })).body
+    assert.equal(first.queryHint, 'Kubernetes')
+    assert.equal(calls[0].ori_question, q)
+    assert.equal(first.query, q)
+    assert.equal((await invoke(routes, 'search', { query: { q, rel: 70 } })).body.cacheHit, true)
+    assert.equal(calls.length, 1)
+    for (const params of [{ q, exact: 1 }, { q, site: 'example.net' }, { q: q + ' -广告' }]) {
+      const data = (await invoke(routes, 'search', { query: params })).body
+      assert.equal(data.queryHint, '')
+      assert.equal(data.results[0].scores.title, 0)
+    }
+    assert.deepEqual(calls.map(body => body.query), [q + ' Kubernetes', `"${q}"`, q + ' site:example.net', q + ' -广告'])
+  })
+})
+
+test('时效：调整滑杆用同一批候选，关闭后按相关性排，指定日期不额外偏新', async () => {
+  const routes = makeHarness(), calls = []
+  const q = '成都地铁最新消息'
+  const results = [
+    { title: q + ' 路线', url: 'https://example.org/old', rerank_score: 2.9, date: '2020-01-15' },
+    { title: q + ' 线路', url: 'https://example.org/new', rerank_score: 2.2, date: new Date().toISOString() },
+  ]
+  await withFetch(searchFetch(results, body => calls.push(body)), async () => {
+    const run = async params => (await invoke(routes, 'search', { query: { q, ...params } })).body
+    const on = await run({})
+    assert.equal(on.timeIntent, 'news')
+    assert.equal(on.results[0].title, results[1].title)
+    const off = await run({ freshW: 0 })
+    assert.equal(off.cacheHit, true)
+    assert.equal(off.weights.freshness, 0)
+    assert.equal(off.results[0].title, results[0].title)
+    assert.equal(calls.length, 1)
+    assert.equal((await run({ before: '2021-01-01' })).weights.freshness, 0)
+    assert.equal((await run({ q: q + ' before:2021' })).weights.freshness, 0)
+  })
+})
+
+test('时效：新鲜但跑题的版本页不能靠“最新版本”压过目标软件发布页', async () => {
+  const out = await searchSnapshot(makeHarness(), 'Inkscape 最新版本', [
+    { title: '其他软件 最新版本', url: 'https://other.example.org/a', date: new Date().toISOString(), rerank_score: 1 },
+    { title: 'Inkscape 1.4 Released', url: 'https://inkscape.org/news/', date: null, rerank_score: 2.8 },
+  ])
+  assert.equal(out.timeIntent, 'release')
+  assert.equal(out.results[0].host, 'inkscape.org')
+  assert.equal(out.results[1].scores.freshness, 0.5)
+})
+
+test('置顶只提升所选主机，不认证官网，也不提升同级或下级子站', async () => {
+  const routes = makeHarness({ maxPerDomain: 3 })
+  const q = '站点置顶范围检查'
+  await pinOfficial(routes, q, 'docs.example.org')
+  const { results } = await searchSnapshot(routes, q, [
+    { title: '相关博客文章', url: 'https://blog.example.org/news', rerank_score: 3 },
+    { title: '社区说明', url: 'https://child.docs.example.org/info', rerank_score: 2.8 },
+    { title: '指定页面', url: 'https://docs.example.org/page', rerank_score: 1.5 },
+  ])
+  assert.equal(results.length, 3)
+  assert.equal(results[0].url, 'https://docs.example.org/page')
+  assert.equal(results[0].scores.rank, 0.5)
+  assert.deepEqual(results.map(row => !!row.userPinned), [true, false, false])
+  assert.ok(results.every(row => !row.official && row.badge?.type !== 'official'))
+})
+
 test('GET /status：版本、默认配置与偏好快照', async () => {
   const routes = makeHarness()
   const res = await invoke(routes, 'status')
   assert.equal(res.status, 200)
   assert.equal(res.body.ok, true)
-  assert.equal(res.body.version, '0.3.6')
+  assert.equal(res.body.version, '0.4.0')
   assert.equal(res.body.fetchCount, 28)
   assert.equal(res.body.maxPerDomain, 2)
   assert.ok(res.body.prefs && Array.isArray(res.body.prefs.blockedDomains))
@@ -188,7 +489,7 @@ test('POST /feedback：屏蔽域名立即生效；GET /prefs 可查', async () =
   })
 })
 
-test('POST /feedback：置顶官网 → 下游没召回也会补官方卡片并排第一', async () => {
+test('POST /feedback：未召回的置顶站点补卡排第一，不冒充官方认证', async () => {
   const routes = makeHarness()
   const res = await invoke(routes, 'feedback', {
     method: 'POST',
@@ -204,8 +505,9 @@ test('POST /feedback：置顶官网 → 下游没召回也会补官方卡片并�
     const search = await invoke(routes, 'search', { query: { q: '置顶测试' } })
     assert.equal(search.status, 200, JSON.stringify(search.body).slice(0, 300))
     assert.equal(search.body.results[0].host, 'pinned.example.com')
-    assert.equal(search.body.results[0].official, true)
-    assert.equal(search.body.results[0].badge.type, 'official')
+    assert.equal(search.body.results[0].userPinned, true)
+    assert.equal(search.body.results[0].official, false)
+    assert.equal(search.body.results[0].badge, null)
     assert.ok(search.body.results[0].title.includes('置顶'))
   })
 })

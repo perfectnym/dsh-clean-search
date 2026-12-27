@@ -105,7 +105,7 @@ export function dissectUrl(rawUrl) {
   try {
     const u = new URL(String(rawUrl))
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return { valid: false, canonicalKey: String(rawUrl) }
-    const host = u.hostname.toLowerCase()
+    const host = u.hostname.toLowerCase().replace(/\.$/, '')
     const bare = host.replace(/^www\./, '')
     const parts = bare.split('.')
     let rootDomain = bare
@@ -139,14 +139,14 @@ export function dissectUrl(rawUrl) {
     norm.hash = ''
     const kept = []
     for (const [key, value] of norm.searchParams.entries()) {
-      if (!TRACKING_KEYS.has(key.toLowerCase())) kept.push([key, value])
+      if (!TRACKING_KEYS.has(key.toLowerCase()) && !/^utm_/i.test(key)) kept.push([key, value])
     }
     kept.sort(([a], [b]) => a.localeCompare(b))
     const query = kept.length === 0
       ? ''
       : '?' + kept.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&')
     const path = norm.pathname.replace(/\/+$/, '') || '/'
-    const canonicalKey = `${bare}${path}${query}`
+    const canonicalKey = `${bare}${u.port ? ':' + u.port : ''}${path}${query}`
     const pathname = u.pathname.toLowerCase()
     return {
       valid: true,
@@ -158,6 +158,7 @@ export function dissectUrl(rawUrl) {
       pathDepth: pathSegments.length,
       isHomeLike,
       hasAdTracking,
+      hasTracking: kept.length !== u.searchParams.size,
       isGovOrEdu: /(^|\.)(gov|edu)(\.cn)?$/i.test(rootDomain),
       isParasitePath: PARASITE_PATH_REGEX.test(pathname),
       isSeoTagFarm: SEO_TAG_FARM_REGEX.test(pathname),
@@ -172,10 +173,11 @@ export function dissectUrl(rawUrl) {
 export function classifyQueryIntent(query) {
   const q = String(query ?? '').trim()
   const lower = q.toLowerCase()
-  if (/(下载|安装包|客户端|最新版|绿色版|便携版|离线包|\bapk\b|\bdmg\b|\bmsi\b|\bexe\b|\.zip\b)/i.test(lower)) {
+  if (/(下载|安装包|客户端|绿色版|便携版|离线包|\bapk\b|\bdmg\b|\bmsi\b|\bexe\b|\.zip\b)/i.test(lower)) {
     return 'download'
   }
-  if (/(error|exception|undefined|traceback|errno|cannot|failed to|报错|乱码|怎么配置|源码|\bsdk\b|docker|nginx|python|react|node\.?js|linux|\bsql\b|\bapi\b)\b/i.test(lower)
+  if (/报错|乱码|怎么配置|源码|错误码|编译失败|依赖冲突/.test(q)
+    || /\b(error|exception|undefined|traceback|errno|cannot|failed to|sdk|docker|nginx|python|react|node\.?js|linux|sql|api)\b/i.test(lower)
     || /[{}()[\];=]|_/.test(q)) {
     return 'tech'
   }
@@ -183,10 +185,32 @@ export function classifyQueryIntent(query) {
     return 'review'
   }
   if (/(官网|官方|登录|入口|查询|报名|考试|政务|银行|证券|交易所|公积金|社保|大学)$/.test(lower)
-    || (q.length >= 2 && q.length <= 7 && !/[？?吗呢怎什为哪]/.test(q))) {
+    || (q.length >= 2 && q.length <= 7 && !/[？?吗呢怎什为哪]|如何|多少|教程|做法|步骤|流程/.test(q))) {
     return 'navigational'
   }
   return 'general'
+}
+
+/** 查询侧只拆一次。中文长串按相邻字对部分命中，英文和版本号保持词边界。 */
+export function queryCoverage(query) {
+  const split = value => String(value ?? '').normalize('NFKC').toLowerCase()
+    .replace(/\p{Script=Han}+/gu, ' $& ')
+    .match(/[\p{L}\p{N}]+(?:\.[\p{L}\p{N}]+)*(?:\+\+|#)?/gu) ?? []
+  const terms = new Set()
+  for (const word of split(query)) {
+    if (/^\p{Script=Han}/u.test(word) && word.length > 2) {
+      for (const pair of toBigrams(word)) terms.add(pair)
+    } else terms.add(word)
+  }
+  return value => {
+    if (!terms.size) return 0
+    const words = split(value)
+    const exact = new Set(words)
+    const chinese = words.filter(word => /^\p{Script=Han}/u.test(word)).join(' ')
+    let hits = 0
+    for (const term of terms) if (exact.has(term) || chinese.includes(term)) hits++
+    return hits / terms.size
+  }
 }
 
 /** 标题里分隔符堆砌程度（"XX官网_XX入口_XX怎么下载_XX客服"）。 */
@@ -274,10 +298,8 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
   const intent = forcedIntent ?? classifyQueryIntent(query)
   const wOff = normSlider(sliders.off, 1)
   const officialScale = intent === 'navigational' ? (0.8 + wOff * 0.9) : (0.4 + wOff * 0.6)
-  const officialDomains = [...new Set([
-    ...officialHosts.map(normalizeOfficialDomain),
-    normalizeOfficialDomain(pinnedOfficialDomain),
-  ].filter(Boolean))]
+  const officialDomains = [...new Set(officialHosts.map(normalizeOfficialDomain).filter(Boolean))]
+  const pinnedHost = normalizeOfficialDomain(pinnedOfficialDomain)
   const blocked = [...new Set(blockedDomains.map(normalizeBlockedDomain).filter(Boolean))]
   const perDomain = Math.min(Math.max(Math.round(Number(maxPerDomain) || 2), 1), 5)
   const limitN = Math.min(Math.max(Math.round(Number(limit) || 10), 1), 50)
@@ -295,7 +317,7 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
     if (row === null || typeof row !== 'object' || typeof row.url !== 'string') continue
     const u = dissectUrl(row.url)
     if (!u.valid || u.host === '') continue
-    const host = row.host || u.host
+    const host = u.host
     if (isBlockedHost(host, blocked) || isBlockedHost(u.bareHost, blocked)) { blockedCount += 1; continue }
     const fullText = `${row.title ?? ''} ${row.snippet ?? ''}`
     const govOrEdu = u.isGovOrEdu
@@ -305,11 +327,11 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
 
     // 未知官网自动嗅探（仅"寻址"意图 + 裸域/www 主站 + 首页 + 无投放尾巴 + 非寄生路径 + 长词）
     let autoOfficial = false
-    if (!officialMatch && !govOrEdu && intent === 'navigational'
+    if (!officialDomains.length && !govOrEdu && intent === 'navigational'
       && cleanQueryCore.length >= minCoreLen && !/^(www|com|cn|net|org|gov|edu)$/.test(cleanQueryCore)
       && u.bareHost === u.rootDomain
-      && (u.sld === cleanQueryCore || (cleanQueryCore.length >= 5 && u.sld.startsWith(cleanQueryCore)))
-      && u.isHomeLike && !u.hasAdTracking && !u.isParasitePath) {
+      && u.sld === cleanQueryCore
+      && u.isHomeLike && !row.sponsored && !u.hasAdTracking && !u.isParasitePath) {
       autoOfficial = true
     }
     const knownOfficial = officialMatch || isExam || autoOfficial
@@ -352,12 +374,16 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
       }
       if (u.rootDomain === 'github.com' && /\/releases\b/i.test(u.pathname)) {
         add += 8
-        if (intentBadge === null) intentBadge = { type: 'authority', text: 'GitHub 官方发布' }
+        if (intentBadge === null) intentBadge = { type: 'authority', text: 'GitHub 发布页' }
       }
     } else if (intent === 'tech') {
-      if (TECH_TRUSTED_DOMAINS.has(u.rootDomain) || /^(docs|developer|dev)\./i.test(u.host)) {
+      const relevant = !row.scores || Math.max(row.scores.title, row.scores.snippet, row.scores.rank) >= 0.35
+      if (relevant && (TECH_TRUSTED_DOMAINS.has(u.rootDomain) || TECH_TRUSTED_DOMAINS.has(host))) {
         add += 6
         if (intentBadge === null) intentBadge = { type: 'authority', text: '技术文档/一手源' }
+      } else if (relevant && /^(docs|developer|dev)\./i.test(host)) {
+        // 子域名本身不能证明是一手文档。
+        add += 1
       }
       if (/\/(developer\/article|developer\/ask|aliyun\.com\/article|cloud\.tencent\.com\/developer\/information)\b/i.test(row.url)) add -= 4
     } else if (intent === 'review') {
@@ -391,7 +417,8 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
       else if (authority) badge = { type: 'authority', text: '权威机构' }
     }
 
-    const priority = tier * 3 + (knownOfficial ? 1 : 0) + (authority ? 1 : 0)
+    const pin = u.bareHost === pinnedHost
+    const priority = (pin ? 20 : 0) + tier * 3 + (knownOfficial ? 1 : 0) + (authority ? 1 : 0)
     scored.push({
       ...row,
       official: row.official === true || autoOfficial || officialMatch,
@@ -400,20 +427,30 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
       badge,
       domain: u.rootDomain,
       _u: u,
+      _pin: pin,
       _bigrams: toBigrams(fullText),
       _pri: priority,
     })
   }
 
-  scored.sort((a, b) => (b.tier - a.tier) || (b.score - a.score))
+  const compare = (a, b) => Number(b._pin) - Number(a._pin) || b.tier - a.tier || b.score - a.score
+  // 先选同 URL 的最佳版本，再做内容去重；上游把广告链接放在前面时也保留干净链接。
+  const unique = new Map()
+  for (const row of scored) {
+    const key = row._u.canonicalKey
+    const prev = unique.get(key)
+    if (!prev || Number(row._u.hasTracking) < Number(prev._u.hasTracking)
+        || (row._u.hasTracking === prev._u.hasTracking && compare(row, prev) < 0)) unique.set(key, row)
+  }
 
   // ---- 标题/摘要高重合去重（搬运镜像站）：优先保留更权威的一手源 ----
   const deduped = []
-  for (const cand of scored) {
+  for (const cand of [...unique.values()].sort(compare)) {
     let mirrorIdx = -1
     for (let i = 0; i < deduped.length; i += 1) {
       const kept = deduped[i]
       if (kept._u.rootDomain === cand._u.rootDomain) continue
+      if (Math.min(kept._bigrams.size, cand._bigrams.size) < 12) continue
       if (jaccardSimilarity(kept._bigrams, cand._bigrams) > 0.72) { mirrorIdx = i; break }
     }
     if (mirrorIdx >= 0) {
@@ -422,7 +459,7 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
     }
     deduped.push(cand)
   }
-  deduped.sort((a, b) => (b.tier - a.tier) || (b.score - a.score))
+  deduped.sort(compare)
 
   // ---- 同域名折叠（Host Clustering）：首页最多 maxPerDomain 条/域名，其余折叠进该域名最后一条主结果 ----
   const perDomainCount = new Map()
@@ -462,7 +499,7 @@ export function rerankSearchResults(rows = [], query = '', options = {}) {
   }
 
   const results = primary.map(row => {
-    const { _u, _bigrams, _pri, ...clean } = row
+    const { _u, _pin, _bigrams, _pri, ...clean } = row
     return clean
   })
   let totalResults = 0

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Clean Search",
-    "description": "An ad-free search home page backed by DeepSeek web tools with official-site-first results, a weather pill, candlestick and intraday charts for stocks/FX/futures, and reverse image search."
+    "description": "DeepSeek web and image search with official-site ranking, site and date filters, keyword and region-based image search, optional AI recognition, weather and market charts."
   }
 }
